@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "name": "theme-toggle",
+    "file": "theme-toggle.js",
+    "desc": "Light/Dark theme toggle button & command (Tenglish)",
+    "use": "top lo 🌙 button or \"/theme toggle|light|dark\"",
+    "ver": "1796327482439",
+    "on": true,
+    "t": "2026-12-03T19:51:24.580Z"
+  }
+]
