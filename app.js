@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   groqModels: 'openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b',
   geminiModel: 'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite',
   orModel: 'openrouter/free',
-  usePollinations: true,
+  usePollinations: true, usePuter: true, puterUser: '',
   theme: 'dark', voiceLang: 'te-IN', tts: false,
   ghToken: '', ghOwner: 'Saibabu-Dev-Test', ghRepo: 'Sai-agent', ghBranch: 'main',
   setupDone: false
@@ -240,6 +240,7 @@ function providers() {
   if (S.groqKey) gm.forEach((m) => list.push({ id: 'groq', name: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: S.groqKey, model: m, stream: true }));
   if (S.geminiKey) String(S.geminiModel || DEFAULT_SETTINGS.geminiModel).split(',').map((x) => x.trim()).filter(Boolean).forEach((m) => list.push({ id: 'gemini', name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: S.geminiKey, model: m, stream: true, vision: true }));
   if (S.orKey) list.push({ id: 'openrouter', name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: S.orKey, model: (S.orModel || 'openrouter/free').trim(), stream: true, extraHeaders: { 'X-Title': 'Sai Agent' } });
+  if (S.usePuter && S.puterUser) list.push({ id: 'puter', name: 'Puter (free acct)', url: '', key: '', model: 'default', stream: true });
   if (S.usePollinations !== false) list.push({ id: 'pollinations', name: 'Pollinations (no key)', url: 'https://text.pollinations.ai/openai', key: '', model: 'openai', stream: false, vision: true });
   return list;
 }
@@ -263,6 +264,11 @@ function blockProvider(p, err) { provStats[p.id + '|*'] = { ok: 0, fail: 1, fail
 class HttpError extends Error { constructor(status, msg) { super('HTTP ' + status + ': ' + msg); this.status = status; } }
 
 async function callOnce(p, messages, onToken, userSignal, opts) {
+  if (p.id === 'puter') {
+    const t0p = now(); let out = '';
+    try { out = await puterChat(messages, onToken); } catch (e) { if (e instanceof Error) throw e; throw new HttpError(e && e.code === 'insufficient_funds' ? 402 : (e && e.code === 'rate_limited' ? 429 : 500), String((e && (e.message || e.error)) || JSON.stringify(e)).slice(0, 300)); }
+    if (!stripThink(out).trim()) throw new Error('Empty reply'); markOk(p, now() - t0p); return out;
+  }
   const ctrl = new AbortController();
   let timedOut = false;
   let timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, (opts && opts.timeoutMs) || TIMEOUT_MS);
@@ -414,6 +420,7 @@ async function send(textIn) {
   if ((!text && !attach.length) || busy) return;
   if (textIn == null) { inp.value = ''; autoGrow(); }
   if (!chat.length) msgsEl().innerHTML = ''; // remove welcome card
+  if (/^\/(video|reel)\b/i.test(text) && attach.some((a) => a.type === 'img')) { const im = attach.find((a) => a.type === 'img'); attach = []; renderAttach(); const idea = text.replace(/^\/\w+\s*/, '') || 'gentle cinematic motion, bring this photo to life'; const um = { role: 'user', content: text, thumbs: [im.thumb], t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); await makeVideo(idea, im.full); return; }
   if (text.startsWith('/') && !attach.length) { const handled = await command(text); if (handled) return; }
   const um = { role: 'user', content: text || '(photo)', t: now() };
   let vision = false;
@@ -530,7 +537,7 @@ function wrapLines(ctx, text, maxW) {
   words.forEach((w) => { const t = line ? line + ' ' + w : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; });
   if (line) lines.push(line); return lines.slice(0, 3);
 }
-async function makeVideo(idea) {
+async function makeSlideshow(idea) {
   if (busy) { toast('Konchem wait – inka pani avthondi'); return; }
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { addSys('❌ Ee browser lo video recording support ledu. Chrome lo open cheyyandi.'); return; }
   setBusy(true); curAbort = new AbortController();
@@ -603,6 +610,82 @@ async function makeVideo(idea) {
   } finally { statusEl = null; setBusy(false); }
 }
 
+/* ================= Puter (free account, no API key): AI video, AI chat backup, free app hosting ================= */
+let puterLoading = null;
+function loadPuter() {
+  if (window.puter && window.puter.ai) return Promise.resolve(window.puter);
+  if (puterLoading) return puterLoading;
+  puterLoading = new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = 'https://js.puter.com/v2/'; s.async = true;
+    const t = setTimeout(() => { puterLoading = null; rej(new Error('Puter load timeout')); }, 25000);
+    s.onload = () => { const w = () => (window.puter && window.puter.ai ? (clearTimeout(t), res(window.puter)) : setTimeout(w, 100)); w(); };
+    s.onerror = () => { clearTimeout(t); puterLoading = null; rej(new Error('Puter load avvaledu (internet?)')); };
+    document.head.appendChild(s);
+  });
+  return puterLoading;
+}
+async function puterReady() {
+  if (!S.usePuter) return null;
+  try { const p = await loadPuter(); return (p.auth && p.auth.isSignedIn()) ? p : null; } catch (e) { logHealth('warn', e.message); return null; }
+}
+async function puterSignIn() {
+  const p = await loadPuter();
+  await p.auth.signIn();
+  let u = ''; try { u = (await p.auth.getUser()).username; } catch (_) {}
+  S.usePuter = true; S.puterUser = u || 'connected'; saveSettings();
+  return u;
+}
+async function puterChat(messages, onToken) {
+  const p = await puterReady(); if (!p) throw new HttpError(401, 'Puter connect avvaledu');
+  const msgs = messages.map((m) => ({ role: m.role, content: typeof m.content === 'string' ? m.content : m.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') }));
+  const resp = await p.ai.chat(msgs, { stream: true });
+  let full = '';
+  for await (const part of resp) { if (part && part.text) { full += part.text; onToken && onToken(full); } }
+  return full;
+}
+async function puterVideo(idea, img) {
+  const p = await puterReady(); if (!p) return null;
+  setStatus('🎬 Real AI video create avthondi (Puter)… 1-5 nimishalu pattochu');
+  const opts = { model: 'minimax-h3-lite', seconds: 5, size: '480p', width: 9, height: 16 };
+  if (img) opts.input_reference = img;
+  const v = await p.ai.txt2vid(idea, opts);
+  return v && (v.src || String(v));
+}
+async function makeVideo(idea, img) {
+  if (busy) { toast('Konchem wait – inka pani avthondi'); return; }
+  if (S.usePuter && S.puterUser) {
+    setBusy(true);
+    const card = document.createElement('div'); card.className = 'msg bot'; card.innerHTML = '<b>🎬 AI Video: ' + esc(idea) + '</b>';
+    statusEl = document.createElement('div'); statusEl.className = 'meta'; card.appendChild(statusEl);
+    msgsEl().appendChild(card); scrollDown();
+    const t0 = now(); const tick = setInterval(() => setStatus('🎬 Real AI video avthondi… ' + Math.round((now() - t0) / 1000) + 's (app open lo unchandi)'), 1000);
+    let src = null, err = '';
+    try { src = await puterVideo(idea, img); } catch (e) { err = (e && (e.code || '')) + ' ' + (e && (e.message || e.error) || ''); }
+    clearInterval(tick); statusEl.remove(); statusEl = null; setBusy(false);
+    if (src) {
+      const v = document.createElement('video'); v.className = 'vid'; v.src = src; v.controls = true; v.playsInline = true; card.appendChild(v);
+      const a = document.createElement('a'); a.href = src; a.target = '_blank'; a.rel = 'noopener'; a.download = 'sai-ai-video.mp4'; a.className = 'btn pri'; a.style.display = 'inline-block'; a.style.marginTop = '6px'; a.textContent = '⬇️ Download / open'; card.appendChild(a);
+      chat.push({ role: 'assistant', content: '🎬 AI video chesa: ' + idea + '\n' + src, t: now(), via: 'Puter · minimax-h3-lite' }); saveChat(); scrollDown();
+      return;
+    }
+    card.remove();
+    addSys(/insufficient/i.test(err) ? '💡 Puter free credits ee nela aipoyayi – free slideshow video chestunna.' : '⚠️ AI video avvaledu (' + err.trim().slice(0, 120) + ') – free slideshow video chestunna.');
+  }
+  return makeSlideshow(idea, img);
+}
+async function puterPublish(app) {
+  const p = await puterReady(); if (!p) throw new Error('Settings lo Puter connect cheyyandi (free) leda GitHub token pettandi');
+  const dir = 'SaiApps/' + app.slug;
+  try { await p.fs.mkdir(dir, { createMissingParents: true }); } catch (_) {}
+  await p.fs.write(dir + '/index.html', app.html, { overwrite: true });
+  if (!app.puterSub) {
+    const sub = ('sai-' + app.slug).slice(0, 40) + '-' + Math.random().toString(36).slice(2, 6);
+    const site = await p.hosting.create(sub, dir);
+    app.puterSub = site.subdomain || sub;
+  }
+  return 'https://' + app.puterSub + '.puter.site';
+}
+
 /* ================= /app : AI builds a full single-file app, preview + download + publish ================= */
 const K_APPS = 'sai_apps';
 function extractHtml(t) {
@@ -621,7 +704,8 @@ async function buildApp(desc, base) {
     const sys = 'You are a senior front-end engineer. Build a COMPLETE, working, beautiful, mobile-first single-file web app. ' +
       'Output ONLY one ```html code block containing the full file (<!doctype html> ... </html>) with all CSS and JS inline. ' +
       'No external libraries unless from a CDN like cdn.jsdelivr.net. Use localStorage to save user data. Make it work offline after load. ' +
-      'Make buttons big for phones. UI text in simple English or Tenglish as the request suggests. No placeholders or TODOs – everything must work. Put <title> with a short app name.';
+      'Make buttons big for phones. UI text in simple English or Tenglish as the request suggests. No placeholders or TODOs – everything must work. Put <title> with a short app name. ' +
+      'If the app needs AI (chat, image generation, image understanding, text-to-speech), use Puter.js: <script src="https://js.puter.com/v2/"></script> then puter.ai.chat(prompt), puter.ai.txt2img(prompt), puter.ai.txt2speech(text) – free, no API key.';
     const msgs = [{ role: 'system', content: sys }];
     if (base) msgs.push({ role: 'user', content: 'Current app code:\n```html\n' + base.html + '\n```' }, { role: 'user', content: 'Change it: ' + desc + '\nReturn the FULL updated file.' });
     else msgs.push({ role: 'user', content: desc });
@@ -662,7 +746,11 @@ function showAppPreview(app) {
     $('#aEd', p).onclick = () => { const w = prompt('Em maarchali?'); if (w && w.trim()) { closeSheet(); buildApp(w.trim(), app); } };
     $('#aPub', p).onclick = async () => {
       const msg = $('#aMsg', p);
-      if (!ghReady()) { msg.textContent = 'Publish kosam Settings lo GitHub token pettandi (only Sai-agent repo, Contents read/write).'; return; }
+      if (!ghReady()) {
+        try { msg.textContent = '🚀 Puter lo free hosting…'; const url = await puterPublish(app); app.url = url; const apps = store.get(K_APPS, []); const i = apps.findIndex((a) => a.id === app.id); if (i > -1) { apps[i].url = url; apps[i].puterSub = app.puterSub; store.set(K_APPS, apps); } msg.innerHTML = '✅ Live: <a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + '</a>'; }
+        catch (e) { msg.textContent = '❌ ' + ((e && e.message) || e) + ' – Settings lo Puter connect cheyyandi (free) leda GitHub token pettandi.'; }
+        return;
+      }
       try {
         msg.textContent = '🚀 GitHub ki push chestunna…';
         const path = 'apps/' + app.slug + '/index.html';
@@ -689,6 +777,9 @@ const HELP = `**Commands**
 - \`/video <idea>\` – AI images tho video (reel) chestundi, download cheyochu
 - \`/app <em app kavali>\` – full app/website/game build chesi preview chupistundi, GitHub lo publish cheyochu
 - \`/apps\` – nuvvu build chesina apps list
+- \`/slideshow <idea>\` – free AI-images slideshow video
+- 📎 photo + \`/video <motion>\` – photo ni video ga marchu (Puter)
+- ☁️ Settings lo Puter connect → real AI videos + free app hosting
 - 📎 – photo (AI chustundi) leda code/text file attach
 - \`/upgrade <em maarchali>\` – app ni AI tho improve chesi GitHub ki commit (Settings lo GitHub token kavali)
 - \`/rollback\` – last upgrade ni venakki
@@ -717,6 +808,7 @@ async function command(text) {
     case '/video': case '/reel': if (!arg) { addSys('Usage: `/video Godavari sunset lo boat journey`'); return true; } { const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); } await makeVideo(arg); return true;
     case '/app': case '/build': if (!arg) { addSys('Usage: `/app Telugu quiz game with score`'); return true; } { const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); } await buildApp(arg); return true;
     case '/apps': openApps(); return true;
+    case '/slideshow': if (!arg) { addSys('Usage: `/slideshow Hyderabad trip memories`'); return true; } await makeSlideshow(arg); return true;
     case '/upgrade': await upgrade(arg); return true;
     case '/rollback': await rollback(); return true;
     default: return false; // unknown -> send to AI as normal text
@@ -801,6 +893,10 @@ function openSettings(first) {
   '<label>Groq models (order lo, comma tho)</label><input id="sGroqM" value="' + esc(S.groqModels) + '">' +
   '<label>Gemini models (order lo, comma tho)</label><input id="sGemM" value="' + esc(S.geminiModel) + '">' +
   '<label>OpenRouter model</label><input id="sOrM" value="' + esc(S.orModel) + '">' +
+  '<h3>☁️ Puter – free account (no key)</h3>' +
+  '<div class="hint">Real AI <b>videos</b>, AI chat backup, apps ki free <b>live hosting</b>. Free monthly credits (Puter isthundi). Google tho sign in cheyochu.</div>' +
+  '<button class="btn" id="sPuter">' + (S.puterUser ? '✅ Connected: ' + esc(S.puterUser) : '🔗 Puter connect (free)') + '</button>' +
+  '<div class="tog"><input type="checkbox" id="sPutOn" ' + (S.usePuter !== false ? 'checked' : '') + '><span>Puter vaadu (video, backup AI, hosting)</span></div>' +
   '<h3>🎨 Look & Voice</h3>' +
   '<div class="row"><div><label>Theme</label><select id="sTheme"><option value="dark">Dark</option><option value="light">Light</option></select></div>' +
   '<div><label>Mic language</label><select id="sLang"><option value="te-IN">Telugu (te-IN)</option><option value="en-IN">English (en-IN)</option></select></div></div>' +
@@ -834,11 +930,14 @@ function openSettings(first) {
       S.theme = $('#sTheme', p).value; S.voiceLang = $('#sLang', p).value;
       S.tts = $('#sTts', p).checked; S.autoSendVoice = $('#sAuto', p).checked;
       S.ghToken = $('#sGhT', p).value.trim(); S.ghOwner = $('#sGhO', p).value.trim(); S.ghRepo = $('#sGhR', p).value.trim(); S.ghBranch = $('#sGhB', p).value.trim() || 'main';
+      S.usePuter = $('#sPutOn', p).checked;
       S.setupDone = true;
       // new keys -> forget old "bad key" blocks
       Object.keys(provStats).forEach((k) => { if (k.endsWith('|*')) delete provStats[k]; else provStats[k].failUntil = 0; });
       saveProv(); saveSettings(); applyTheme(); updateDot();
     };
+    loadPuter().catch(() => {});
+    $('#sPuter', p).onclick = async (e) => { const b = e.target; b.textContent = '⏳ Puter sign-in…'; try { const u = await puterSignIn(); b.textContent = '✅ Connected: ' + (u || 'ok'); toast('☁️ Puter connect ayyindi!'); } catch (er) { b.textContent = '🔗 Puter connect (free)'; toast('❌ Puter: ' + ((er && er.message) || 'sign-in cancel')); } };
     $('#sSave', p).onclick = () => { collect(); closeSheet(); toast('✅ Save ayyindi'); if (!chat.length) renderChat(); };
     $('#sTest', p).onclick = async () => {
       collect(); const b = $('#sTest', p); b.textContent = '⏳ Testing…';
@@ -1246,7 +1345,7 @@ function init() {
   window.addEventListener('offline', () => { toast('📴 Offline – internet vachaka AI pani chestundi'); });
 
   // test / debug hooks
-  window.SaiAgent = { makeVideo, buildApp, extractHtml, callLLM, providers, processTags, md, applyEdits, checkUpdate, state: () => ({ S, chat, memory, todos, provStats }) };
+  window.SaiAgent = { makeSlideshow, puterPublish, makeVideo, buildApp, extractHtml, callLLM, providers, processTags, md, applyEdits, checkUpdate, state: () => ({ S, chat, memory, todos, provStats }) };
 
   // boot OK -> reset watchdog counter
   if (!PREVIEW && !LKG_MODE) localStorage.setItem('sai_boot_fails', '0');
