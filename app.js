@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   groqModels: 'openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b',
   geminiModel: 'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite',
   orModel: 'openrouter/free',
-  usePollinations: true, autoWeb: true, usePuter: true, puterUser: '', useHF: true, hfToken: '', hfSpace: '', xUrl: '', xKey: '', xModel: '',
+  usePollinations: true, autoWeb: true, autoUpgrade: true, autoFix: true, usePuter: true, puterUser: '', useHF: true, hfToken: '', hfSpace: '', xUrl: '', xKey: '', xModel: '',
   theme: 'dark', voiceLang: 'te-IN', tts: false,
   ghToken: '', ghOwner: 'Saibabu-Dev-Test', ghRepo: 'Sai-agent', ghBranch: 'main',
   setupDone: false
@@ -95,6 +95,7 @@ const saveProv = () => store.set(K.prov, provStats);
 let recovering = false;
 function onGlobalError(msg) {
   logHealth('error', msg);
+  try { autoFixError(msg); } catch (_) {}
   if (recovering) return;
   recovering = true;
   setTimeout(() => {
@@ -168,11 +169,11 @@ function md(text) {
 }
 
 /* ================= Tags: [REMEMBER: ] [TODO: | ] [IMAGE: ] ================= */
-const TAG_RE = /\[(REMEMBER|TODO|IMAGE|PHOTO|VIDEO|APP)\s*:\s*([^\]]*)\]/gi;
+const TAG_RE = /\[(REMEMBER|TODO|IMAGE|PHOTO|VIDEO|APP|UPGRADE)\s*:\s*([^\]]*)\]/gi;
 function stripThink(t) { return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ''); }
 function visibleText(t) {
   // hide complete tags and a half-written tag at the end while streaming
-  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
+  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP|U|UP|UPG|UPGR|UPGRA|UPGRAD|UPGRADE)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 function imgSize(prompt) {
   const t = String(prompt).toLowerCase();
@@ -255,7 +256,7 @@ function processTags(raw) {
       images.push(imgUrl(body));
     } else if (kind === 'PHOTO') {
       images.push('wiki:' + body);
-    } else if (kind === 'VIDEO' || kind === 'APP') {
+    } else if (kind === 'VIDEO' || kind === 'APP' || kind === 'UPGRADE') {
       jobs.push({ kind, body });
     }
   }
@@ -281,8 +282,9 @@ SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own li
 - [PHOTO: exact name in English] -> when the user wants a picture of a REAL existing person, place, building, animal or thing (e.g. "narendra modi image", "taj mahal photo", "chiranjeevi pic"). The app shows the real photo from Wikipedia. Use the full proper name (e.g. Narendra Modi). Do not use IMAGE for real people.
 - [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create/imagine a NEW AI image (art, scenes, ideas, cartoons).
 - [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
+- [UPGRADE: exact change in English] -> when the user asks to add/change/fix a feature, button, setting, command, design or bug IN THIS SAI AGENT APP ITSELF (e.g. "nee lo dark mode add cheyyi", "app lo calculator button pettu", "ee error fix cheyyi"). The app rewrites its own code, tests it, and updates itself automatically. Reply one short line like "Sare, nannu nene upgrade chesukuntunna" plus the tag. Do NOT use it for building a separate app (use APP for that).
 - [APP: full description of the app/website/game to build] -> when the user asks to build an app, website, tool or game. The app writes and previews it.
-WEB: The app searches the internet automatically for news/current questions and adds LIVE WEB RESULTS below. If a question needs current info and there are no live results, do not guess: say you could not confirm and suggest `/web <question>`.
+WEB: The app searches the internet automatically for news/current questions and adds LIVE WEB RESULTS below. If a question needs current info and there are no live results, do not guess: say you could not confirm and suggest \`/web <question>\`.
 For normal coding questions, just answer with markdown code blocks. You CAN see photos the user attaches.
 Never explain the tags. Do not invent facts; if unsure, say so.
 
@@ -444,15 +446,18 @@ async function callLLM(messages, onToken, signal, opts) {
 const WEB_RE = /(news|vartha|varthalu|latest|today|ee roju|eeroju|ippudu|ipudu|current|recent|live|score|result|gelich|gelicha|won |winner|election|ennika|chairman|chairperson|mayor|minister|\bcm\b|\bmla\b|\bmp\b|price|rate|dhara|gold|petrol|weather|vatavaranam|varsham|match|ipl|cricket|stock|share|release|trailer|box office|collection|2025|2026|2027|who is|evaru|eppudu|when is|ఈరోజు|వార్త|ఎవరు|గెలి|ధర|ఫలిత)/i;
 function needsWeb(t) { if (S.autoWeb === false) return false; t = String(t || ''); if (t.length < 4 || t.startsWith('/')) return false; return WEB_RE.test(t); }
 async function fetchT(url, ms) { const c = new AbortController(); const tm = setTimeout(() => c.abort(), ms || 15000); try { const r = await fetch(url, { signal: c.signal, headers: { Accept: 'text/plain' } }); if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status }); return await r.text(); } finally { clearTimeout(tm); } }
+const WQ_MAP = [[/gelich\w*|gelic\w*|win ayy\w*|winner/gi, 'winner'], [/\bevaru\b/gi, 'who'], [/\beppudu\b/gi, 'when'], [/\b(ippudu|ipudu|ee ?roju|eeroju|today)\b/gi, 'latest'], [/\bvartha(lu)?\b/gi, 'news'], [/\b(dhara|rate)\b/gi, 'price'], [/\bennika(lu)?\b/gi, 'election'], [/\bvatavaranam\b/gi, 'weather']];
+const WQ_STOP = /\b(lo|ga|ki|ni|nu|ku|tho|chepu|cheppu|cheppandi|chepandi|cheyyi|enti|emi|em|ela|undi|unnaru|unnadi|ayyaru|ayyindi|aindi|kada|ra|bro|anna|sir|please|pls|plz|asalu|assal|naaku|naku|mari|inka|kavali|entha|enta|a|the|is|are|of|in|me|tell|about)\b/gi;
+function cleanQ(t) { let q = String(t || '').replace(/^\/\w+\s*/, ''); WQ_MAP.forEach(([re, w]) => { q = q.replace(re, ' ' + w + ' '); }); return q.replace(WQ_STOP, ' ').replace(/[?!.,]+/g, ' ').replace(/\s+/g, ' ').trim(); }
 async function webQuery(text, hist) {
-  // turn Tenglish / follow-up into a short English search query (fast), fallback = raw text
-  try {
-    const prev = (hist || []).slice(-4).map((m) => m.role + ': ' + String(m.content).slice(0, 300)).join('\n');
-    const r = await callLLM([{ role: 'system', content: 'Write ONE short web search query in English (max 12 words) for the user\'s last question. Keep place/person names exactly. Add the year if it is about recent events. Output only the query, nothing else.' }, { role: 'user', content: (prev ? 'Chat so far:\n' + prev + '\n\n' : '') + 'Last question: ' + text }], null, null, { timeoutMs: 9000 });
-    const q = stripThink(r.text || '').replace(/^["'`\s]+|["'`\s]+$/g, '').split('\n')[0].slice(0, 160);
-    if (q.length > 3) return q;
-  } catch (e) { if (e.name === 'AbortError') throw e; }
-  return text.replace(/\s+/g, ' ').slice(0, 160);
+  // fast + free: no AI call. Tenglish words -> English, short follow-ups use the previous question too
+  let q = cleanQ(text);
+  const real = q.split(' ').filter((w) => !/^(who|when|winner|latest|news|price|election|weather)$/i.test(w));
+  if (real.length < 2) { const prev = (hist || []).filter((m) => m.role === 'user').slice(-1)[0]; if (prev) q = (cleanQ(prev.content) + ' ' + q).trim(); }
+  const uniq = []; q.split(' ').forEach((w) => { if (w && !uniq.some((u) => u.toLowerCase() === w.toLowerCase())) uniq.push(w); });
+  q = uniq.join(' ');
+  if (/winner|latest|news|election|result|score|price/i.test(q) && !/20\d\d/.test(q)) q += ' ' + new Date().getFullYear();
+  return q.slice(0, 160) || String(text).slice(0, 160);
 }
 function ddgParse(mdTxt) {
   const out = []; const re = /##\s*\[([^\]]+)\]\((https?:\/\/[^)]+)\)([\s\S]*?)(?=\n##\s*\[|$)/g; let m;
@@ -474,6 +479,7 @@ async function webSearch(q, news) {
       res = (j.query && j.query.search || []).map((x) => ({ title: x.title + ' (Wikipedia)', url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(x.title.replace(/ /g, '_')), snippet: x.snippet.replace(/<[^>]+>/g, '') })); }
     catch (e) { logHealth('warn', 'Wikipedia search fail: ' + e.message); }
   }
+  res.src = res.length && /wikipedia\.org/.test(res[0].url) ? 'wiki' : 'ddg';
   // read the top 2 pages for real details
   await Promise.all(res.slice(0, 2).map(async (r) => { try { const t = await fetchT('https://r.jina.ai/' + r.url, 15000); r.page = t.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\n{3,}/g, '\n\n').slice(0, 3500); } catch (_) {} }));
   return res;
@@ -481,7 +487,7 @@ async function webSearch(q, news) {
 async function groqWebAnswer(messages) {
   // backup: Groq built-in browser search (free key)
   if (!S.groqKey) return null;
-  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.groqKey },
+  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.groqKey },
     body: JSON.stringify({ model: 'openai/gpt-oss-120b', messages, tools: [{ type: 'browser_search' }], tool_choice: 'required', reasoning_effort: 'low', stream: false, max_completion_tokens: 2048 }) });
   if (!r.ok) throw new Error('Groq search HTTP ' + r.status);
   const j = await r.json(); const t = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
@@ -493,7 +499,7 @@ async function geminiWebAnswer(messages) {
   const model = String(S.geminiModel || DEFAULT_SETTINGS.geminiModel).split(',')[0].trim();
   const sys = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
   const contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: typeof m.content === 'string' ? m.content : (m.content[0] && m.content[0].text) || '' }] }));
-  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(S.geminiKey), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(S.geminiKey), { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, tools: [{ google_search: {} }] }) });
   if (!r.ok) throw new Error('Gemini search HTTP ' + r.status);
   const j = await r.json(); const c = j.candidates && j.candidates[0];
@@ -597,7 +603,7 @@ async function send(textIn) {
     attach = []; renderAttach();
   }
   chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); scrollDown();
-  await ask(vision);
+  try { await ask(vision); } catch (e) { setBusy(false); statusEl = null; addSys('❌ Reply ivvalekapoya: ' + (e && e.message) + '\n🩹 Auto-solve try chestanu.'); logHealth('error', 'ask: ' + (e && e.message)); try { autoFixError('ask() crashed: ' + (e && e.message)); } catch (_) {} }
 }
 
 async function ask(vision, aopt) {
@@ -628,15 +634,16 @@ async function ask(vision, aopt) {
       const q = aopt.query || await webQuery(qText, hist.slice(0, -1));
       setStatus('🌐 Search: ' + q);
       const wr = await webSearch(q, aopt.news || /news|vartha|latest|today|ippudu|ee roju/i.test(qText));
-      if (wr.length) { messages[0].content += webBlock(q, wr); sources = wr.slice(0, 4).map((r) => ({ title: r.title, url: r.url })); webVia = ' · 🌐 web'; }
+      if (wr.length && (wr.src !== 'wiki' || !(S.groqKey || S.geminiKey))) { messages[0].content += webBlock(q, wr); sources = wr.slice(0, 4).map((r) => ({ title: r.title, url: r.url })); webVia = ' · 🌐 web'; }
       else {
         setStatus('🌐 Groq/Gemini search try chestunna…');
         let g = null;
         try { const t = await groqWebAnswer(messages); if (t) g = { text: t, provider: { name: 'Groq', model: 'gpt-oss-120b + browser search' } }; } catch (e) { logHealth('warn', e.message); }
         if (!g) { try { const gm = await geminiWebAnswer(messages); if (gm) { g = { text: gm.text, provider: { name: 'Gemini', model: 'Google Search' } }; sources = gm.sources; } } catch (e) { logHealth('warn', e.message); } }
-        if (g) res = g; else messages[0].content += '\n\nNOTE: Live web search just failed. This question needs current info: say honestly you could not check the internet right now, tell the user to try again in 1 minute or use /web, and do not guess.';
+        if (!g && wr.length) { messages[0].content += webBlock(q, wr); sources = wr.slice(0, 4).map((r) => ({ title: r.title, url: r.url })); webVia = ' · 🌐 wiki'; }
+        else if (g) res = g; else messages[0].content += '\n\nNOTE: Live web search just failed. This question needs current info: say honestly you could not check the internet right now, tell the user to try again in 1 minute or use /web, and do not guess.';
       }
-    } catch (e) { if (e.name === 'AbortError') { d.remove(); setBusy(false); statusEl = null; return; } logHealth('warn', 'Web step: ' + e.message); }
+    } catch (e) { if (e.name === 'AbortError' && curAbort.signal.aborted) { d.remove(); setBusy(false); statusEl = null; addSys('⏹ Aapesam.'); return; } logHealth('warn', 'Web step: ' + e.message); }
   }
   try {
     if (!res) res = await callLLM(messages, onToken, curAbort.signal, vision ? { vision: true, timeoutMs: 60000 } : (webVia ? { timeoutMs: 40000 } : undefined));
@@ -659,7 +666,7 @@ async function ask(vision, aopt) {
   setBusy(false);
   if (notes.length) { renderTodoBadge(); }
   if (S.tts && text && !stopped) speak(text);
-  for (const j of (jobs || [])) { if (j.kind === 'VIDEO') await makeVideo(j.body); else await buildApp(j.body); }
+  for (const j of (jobs || [])) { if (j.kind === 'VIDEO') await makeVideo(j.body); else if (j.kind === 'UPGRADE') { if (ghReady()) await upgrade(j.body, { retry: true }); else addSys('🛠️ Nenu nannu nene upgrade chesukovadaniki Settings ⚙️ lo **GitHub token** okkasari pettandi (free, Sai-agent repo ki matrame access). Taruvata meeru cheppina features auto ga add chestanu.'); } else await buildApp(j.body); }
 }
 
 /* ================= Attachments (📎 photo / code file) ================= */
@@ -1088,6 +1095,7 @@ function openApps() {
 
 /* ================= Commands ================= */
 const HELP = `**Commands**
+- Just cheppandi: "nee lo X feature add cheyyi" → nannu nene upgrade chesukoni, test chesi, auto ga update avtanu (Settings lo GitHub token + Gemini key kavali)
 - \`/web <question>\` – internet lo live ga vetiki cheptundi (news, results, prices). Auto ga kuda chestundi
 - \`/news <topic>\` – latest news (topic lekapothe AP/India top news)
 - \`/img <prompt>\` – image generate chestundi
@@ -1234,6 +1242,8 @@ function openSettings(first) {
   '<h3>🎨 Look & Voice</h3>' +
   '<div class="row"><div><label>Theme</label><select id="sTheme"><option value="dark">Dark</option><option value="light">Light</option></select></div>' +
   '<div><label>Mic language</label><select id="sLang"><option value="te-IN">Telugu (te-IN)</option><option value="en-IN">English (en-IN)</option></select></div></div>' +
+  '<div class="tog"><input type="checkbox" id="sAutoUp" ' + (S.autoUpgrade !== false ? 'checked' : '') + '><span>🤖 Auto upgrade (test pass aithe confirm lekunda apply)</span></div>' +
+  '<div class="tog"><input type="checkbox" id="sAutoFix" ' + (S.autoFix !== false ? 'checked' : '') + '><span>🩹 Auto solve (errors vasthe nene fix chesta)</span></div>' +
   '<div class="tog"><input type="checkbox" id="sWeb" ' + (S.autoWeb !== false ? 'checked' : '') + '><span>🌐 Auto web search (news/results/prices ki live info)</span></div>' +
   '<div class="tog"><input type="checkbox" id="sTts" ' + (S.tts ? 'checked' : '') + '><span>🔊 Replies ni gattiga chaduvu (TTS)</span></div>' +
   '<div class="tog"><input type="checkbox" id="sAuto" ' + (S.autoSendVoice ? 'checked' : '') + '><span>🎤 Mic aapagane auto-send</span></div>' +
@@ -1263,7 +1273,7 @@ function openSettings(first) {
       S.geminiModel = $('#sGemM', p).value.trim() || DEFAULT_SETTINGS.geminiModel;
       S.orModel = $('#sOrM', p).value.trim() || DEFAULT_SETTINGS.orModel;
       S.theme = $('#sTheme', p).value; S.voiceLang = $('#sLang', p).value;
-      S.autoWeb = $('#sWeb', p).checked; S.tts = $('#sTts', p).checked; S.autoSendVoice = $('#sAuto', p).checked;
+      S.autoWeb = $('#sWeb', p).checked; S.autoUpgrade = $('#sAutoUp', p).checked; S.autoFix = $('#sAutoFix', p).checked; S.tts = $('#sTts', p).checked; S.autoSendVoice = $('#sAuto', p).checked;
       S.ghToken = $('#sGhT', p).value.trim(); S.ghOwner = $('#sGhO', p).value.trim(); S.ghRepo = $('#sGhR', p).value.trim(); S.ghBranch = $('#sGhB', p).value.trim() || 'main';
       S.usePuter = $('#sPutOn', p).checked;
       S.useHF = $('#sHfOn', p).checked; S.hfToken = $('#sHf', p).value.trim(); S.hfSpace = ($('#sHfS', p).value.trim() === HF_SPACE_DEF) ? '' : $('#sHfS', p).value.trim();
@@ -1505,8 +1515,57 @@ function diffHtml(hunks) {
     h.rep.split('\n').map((l) => '<span class="a">+ ' + esc(l) + '</span>').join('\n')).join('\n\n');
 }
 
+
+/* ================= Auto upgrade / auto solve ================= */
+// Tests the new code in a hidden copy of the app; applies only if it boots. Then the app reloads itself with the change.
+function bootTest(src) {
+  return new Promise((resolve) => {
+    try { localStorage.setItem('sai_preview_src', src); } catch (e) { return resolve(false); }
+    const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;left:-9999px;width:360px;height:640px;opacity:0';
+    let done = false; const fin = (ok) => { if (done) return; done = true; clearInterval(iv); clearTimeout(to); f.remove(); resolve(ok); };
+    const iv = setInterval(() => { try { if (f.contentWindow && f.contentWindow.__SAI_BOOTED === true) fin(true); } catch (_) {} }, 400);
+    const to = setTimeout(() => fin(false), 12000);
+    f.src = 'index.html?preview=1&t=' + now(); document.body.appendChild(f);
+  });
+}
+async function autoApply(what, auto) {
+  if (!pending) return;
+  setStatus && setStatus('🧪 Kotha version test chestunna…');
+  addSys('🧪 Kotha code ni phone lo hidden ga test chestunna…');
+  const ok = await bootTest(pending.newSrc);
+  if (!ok) {
+    pending = null;
+    if (!auto || auto.retry !== false) { addSys('⚠️ Test lo boot avvaledu – apply cheyyaledu. Inko vidhanga malli try chestunna…'); return upgrade(what + '\n(Previous attempt did not boot. Make a smaller, safer change.)', { retry: false }); }
+    addSys('❌ Auto-upgrade: test pass avvaledu, kabatti old version ne unchanu (safe). Vere words lo cheppandi.'); return;
+  }
+  store.set('sai_after_upgrade', { what: String(what).split('\n')[0].slice(0, 160), ver: pending.newVer, t: now() });
+  addSys('✅ Test pass. Apply chesi app ni update chestunna…');
+  await applyPending(null);
+  // poll until the new version is live, then reload to show the result
+  const want = store.get('sai_after_upgrade', {}).ver;
+  for (let i = 0; i < 30; i++) {
+    await sleep(15000);
+    try { const v = (await (await fetch('version.json?t=' + now(), { cache: 'no-store' })).json()).version; if (v === want) { addSys('🔄 v' + want + ' live ayyindi – reload chestunna…'); await sleep(1500); location.reload(); return; } } catch (_) {}
+  }
+}
+function showAfterUpgrade() {
+  const a = store.get('sai_after_upgrade', null); if (!a) return;
+  store.set('sai_after_upgrade', null);
+  if (now() - (a.t || 0) > 3600000) return;
+  addSys('🎉 **Auto-upgrade done → v' + a.ver + '**\n"' + a.what + '" add/fix chesa. Try cheyyandi! Nachakapothe `/rollback`.');
+}
+// auto-solve: a real code error -> ask AI to fix it automatically (max once per error per day)
+function autoFixError(msg) {
+  if (S.autoFix === false || !ghReady() || busy || /preview=1/.test(location.search)) return;
+  if (/Script error|ResizeObserver|AbortError|network|Failed to fetch|Load failed|puter|extension/i.test(msg)) return;
+  const seen = store.get('sai_autofix_seen', {}); const key = msg.slice(0, 120);
+  if (seen[key] && now() - seen[key] < 86400000) return;
+  seen[key] = now(); store.set('sai_autofix_seen', seen);
+  setTimeout(() => { if (!busy) { addSys('🩹 Auto-solve: error dorikindi → "' + key + '". Nene fix chestunna…'); upgrade('Fix this runtime error in app.js without removing features: ' + msg, { retry: true }); } }, 4000);
+}
+
 let pending = null; // {newSrc, appSha, verSha, newVer, msg, kind}
-async function upgrade(what) {
+async function upgrade(what, auto) {
   if (!ghReady()) { addSys('🛠️ /upgrade kosam Settings lo **GitHub token, owner, repo** pettandi. (Token ki only sai-agent repo access ivvandi.)'); return; }
   if (!what) { addSys('Usage: `/upgrade header lo clock chupinchu`'); return; }
   if (busy) return;
@@ -1546,8 +1605,10 @@ async function upgrade(what) {
     pending = { kind: 'upgrade', newSrc, oldSrc: cur.text, appSha: cur.sha, verSha: ver.sha, newVer: bumpVersion(oldVer), msg: 'Sai Agent /upgrade: ' + what.slice(0, 80), hunks, via: res.provider.name };
     const add = newSrc.split('\n').length - lines;
     addSys('✅ AI ' + hunks.length + ' change(s) suggest chesindi (' + (add >= 0 ? '+' : '') + add + ' lines, via ' + res.provider.name + '). Syntax check pass ✔️\nKinda **Preview** chusi **Apply** nokkandi.');
+    if (auto || S.autoUpgrade !== false) { setBusy(false); await autoApply(what, auto); return; }
     showUpgradeCard();
   } catch (e) {
+    if (auto && auto.retry !== false && e.name !== 'AbortError' && !/token|owner|repo|401|403|404/i.test(e.message)) { setBusy(false); addSys('🔁 Auto-solve: modati try fail (' + e.message.slice(0, 80) + ') – malli try chestunna…'); return upgrade(what + '\n(Previous attempt failed: ' + e.message.slice(0, 200) + ')', { retry: false }); }
     if (e.name === 'AbortError') addSys('⏹ Upgrade aapesam.');
     else addSys('❌ Upgrade fail: ' + e.message);
     logHealth('warn', 'upgrade: ' + e.message);
@@ -1687,6 +1748,7 @@ function init() {
   // boot OK -> reset watchdog counter
   if (!PREVIEW && !LKG_MODE) localStorage.setItem('sai_boot_fails', '0');
   window.__SAI_BOOTED = true;
+  if (!/preview=1/.test(location.search)) setTimeout(showAfterUpgrade, 800);
 }
 
 init();
