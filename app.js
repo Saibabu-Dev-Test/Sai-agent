@@ -174,9 +174,60 @@ function visibleText(t) {
   // hide complete tags and a half-written tag at the end while streaming
   return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|I|IM|IMA|IMAG|IMAGE|V|VI|VID|VIDE|VIDEO|A|AP|APP)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
 }
-function imgUrl(prompt) {
-  const seed = Math.floor(Math.random() * 1e9);
-  return 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt.trim().slice(0, 600)) + '?width=768&height=768&nologo=true&seed=' + seed;
+function imgSize(prompt) {
+  const t = String(prompt).toLowerCase();
+  if (/portrait|vertical|reel|story|9:16|phone wallpaper|status/.test(t)) return [768, 1344];
+  if (/landscape|wide|16:9|youtube|thumbnail|banner|cover/.test(t)) return [1344, 768];
+  return [1024, 1024];
+}
+function imgUrl(prompt, seed) {
+  seed = seed == null ? Math.floor(Math.random() * 1e9) : seed;
+  const [w, h] = imgSize(prompt);
+  return 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt.trim().slice(0, 600)) + '?width=' + w + '&height=' + h + '&model=flux&nologo=true&seed=' + seed;
+}
+/* exact-prompt helper: Telugu / mixed text -> faithful English (no additions) */
+async function exactPrompt(p) {
+  const nonLatin = (p.match(/[^\x00-\x7F]/g) || []).length;
+  if (nonLatin < 3 || !providers().length) return p;
+  try {
+    let out = '';
+    await callLLM([{ role: 'system', content: 'Translate this image request into one English image prompt. Keep EVERY detail exactly (people, colours, count, text, place, style). Add nothing, remove nothing. Reply with the prompt only.' }, { role: 'user', content: p }], (t) => { out += t; }, null, {});
+    out = stripThink(out).trim().replace(/^"|"$/g, '');
+    return out && out.length < 900 ? out : p;
+  } catch (e) { return p; }
+}
+const HF_IMG_SPACE = 'black-forest-labs/FLUX.1-schnell';
+async function hfImage(prompt) {
+  const base = 'https://' + HF_IMG_SPACE.toLowerCase().replace(/[\/._]/g, '-') + '.hf.space/gradio_api';
+  const [w, h] = imgSize(prompt);
+  const hd = { 'Content-Type': 'application/json' }; if (S.hfToken) hd.Authorization = 'Bearer ' + S.hfToken.trim();
+  const r = await fetch(base + '/call/infer', { method: 'POST', headers: hd, body: JSON.stringify({ data: [prompt, 0, true, w, h, 4] }) });
+  if (!r.ok) throw new Error('HF img ' + r.status);
+  const { event_id } = await r.json();
+  const txt = await (await fetch(base + '/call/infer/' + event_id, { headers: S.hfToken ? { Authorization: 'Bearer ' + S.hfToken.trim() } : {} })).text();
+  const ev = [...txt.matchAll(/event: (\w+)\ndata: (.*)/g)]; const last = ev[ev.length - 1];
+  if (!last || last[1] !== 'complete') throw new Error('HF img ' + ((last && last[2]) || '').slice(0, 80));
+  const d = JSON.parse(last[2])[0];
+  return d.url || (base + '/file=' + d.path);
+}
+async function puterImage(prompt) {
+  const p = await puterReady(); if (!p) return null;
+  const el = await p.ai.txt2img(prompt);
+  return el && (el.src || String(el));
+}
+/* when the free image fails: retry -> HF FLUX (daily) -> Puter (monthly) */
+async function imgFallback(im, prompt, wrap) {
+  const tries = [
+    async () => { await new Promise((r) => setTimeout(r, 2500)); return imgUrl(prompt); },
+    async () => (S.useHF !== false ? hfImage(prompt) : null),
+    async () => (S.usePuter && S.puterUser ? puterImage(prompt) : null)
+  ];
+  const step = (im.dataset.fb | 0);
+  for (let i = step; i < tries.length; i++) {
+    im.dataset.fb = i + 1;
+    try { const u = await tries[i](); if (u) { im.src = u; if (wrap) wrap.href = u; return; } } catch (e) { logHealth('warn', 'image backup ' + (i + 1) + ': ' + ((e && e.message) || e)); }
+  }
+  im.replaceWith(Object.assign(document.createElement('div'), { className: 'meta', textContent: '🖼️ Ippudu anni free image options busy – 1 min taruvata malli /img try cheyyandi.' }));
 }
 function processTags(raw) {
   const images = [], notes = [], jobs = [];
@@ -391,8 +442,9 @@ function bubble(m) {
 function addImg(d, u) {
   const im = document.createElement('img');
   im.className = 'gen'; im.loading = 'lazy'; im.alt = 'AI image'; im.src = u;
-  im.onerror = () => { im.replaceWith(Object.assign(document.createElement('div'), { className: 'meta', textContent: '🖼️ Image load avvaledu – malli /img try cheyyandi.' })); };
-  const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.appendChild(im);
+  const a = document.createElement('a');
+  const pm = /\/prompt\/([^?]+)/.exec(u); const pr = pm ? decodeURIComponent(pm[1]) : '';
+  im.onerror = () => { if (pr && (im.dataset.fb | 0) < 3) imgFallback(im, pr, a); else im.replaceWith(Object.assign(document.createElement('div'), { className: 'meta', textContent: '🖼️ Image load avvaledu – malli /img try cheyyandi.' })); }; a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.appendChild(im);
   d.appendChild(a);
 }
 function scrollDown() { const el = msgsEl(); if (el) el.scrollTop = el.scrollHeight; }
@@ -827,6 +879,7 @@ const HELP = `**Commands**
 - \`/video <idea>\` – AI images tho video (reel) chestundi, download cheyochu
 - \`/app <em app kavali>\` – full app/website/game build chesi preview chupistundi, GitHub lo publish cheyochu
 - \`/apps\` – nuvvu build chesina apps list
+- \`/img 4 <idea>\` – 4 images okkesari (max 6). 'vertical', 'wide' ani rasthe aa size
 - \`/videos 3 <idea>\` – okkesari chala videos (max 5)
 - \`/slideshow <idea>\` – free AI-images slideshow video
 - 📎 photo + \`/video <motion>\` – photo ni video ga marchu (Puter)
@@ -852,7 +905,9 @@ async function command(text) {
     case '/img': case '/image': {
       if (!arg) { addSys('Usage: `/img a cute cat on a bike`'); return true; }
       const um = { role: 'user', content: text, t: now() }; chat.push(um); msgsEl().appendChild(bubble(um));
-      const am = { role: 'assistant', content: '🎨 ' + arg, images: [imgUrl(arg)], t: now(), via: 'Pollinations image' };
+      const nm = arg.match(/^(\d)\s+(.+)/); const cnt = nm ? Math.min(6, Math.max(1, +nm[1])) : 1; const want = nm ? nm[2] : arg;
+      const pr = await exactPrompt(want); const base = Math.floor(Math.random() * 1e8);
+      const am = { role: 'assistant', content: '🎨 ' + want + (pr !== want ? '\n_(' + pr + ')_' : ''), images: Array.from({ length: cnt }, (_, i) => imgUrl(pr, base + i * 7919)), t: now(), via: 'Free image (Pollinations → HF → Puter)' };
       chat.push(am); saveChat(); msgsEl().appendChild(bubble(am)); scrollDown();
       return true;
     }
@@ -1409,7 +1464,7 @@ function init() {
   window.addEventListener('offline', () => { toast('📴 Offline – internet vachaka AI pani chestundi'); });
 
   // test / debug hooks
-  window.SaiAgent = { hfVideo, makeVideosMany, makeSlideshow, puterPublish, makeVideo, buildApp, extractHtml, callLLM, providers, processTags, md, applyEdits, checkUpdate, state: () => ({ S, chat, memory, todos, provStats }) };
+  window.SaiAgent = { imgUrl, hfImage, imgFallback, exactPrompt, hfVideo, makeVideosMany, makeSlideshow, puterPublish, makeVideo, buildApp, extractHtml, callLLM, providers, processTags, md, applyEdits, checkUpdate, state: () => ({ S, chat, memory, todos, provStats }) };
 
   // boot OK -> reset watchdog counter
   if (!PREVIEW && !LKG_MODE) localStorage.setItem('sai_boot_fails', '0');
