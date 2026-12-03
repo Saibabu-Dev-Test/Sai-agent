@@ -474,6 +474,9 @@ async function send(textIn) {
   if (textIn == null) { inp.value = ''; autoGrow(); }
   if (!chat.length) msgsEl().innerHTML = ''; // remove welcome card
   if (/^\/(video|reel)\b/i.test(text) && attach.some((a) => a.type === 'img')) { const im = attach.find((a) => a.type === 'img'); attach = []; renderAttach(); const idea = text.replace(/^\/\w+\s*/, '') || 'gentle cinematic motion, bring this photo to life'; const um = { role: 'user', content: text, thumbs: [im.thumb], t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); await makeVideo(idea, im.full); return; }
+  { const im = attach.find((a) => a.type === 'img'); const isEdit = /^\/(edit|vfx)\b/i.test(text) || (im && attach.length === 1 && text && !/\?\s*$/.test(text) && EDIT_RE.test(text) && !text.startsWith('/'));
+    if (im && isEdit) { attach = []; renderAttach(); const instr = text.replace(/^\/(edit|vfx)\s*/i, '') || 'cinematic vfx'; const um = { role: 'user', content: text, thumbs: [im.thumb], t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); await editImage(instr, im.full); return; }
+    if (!im && /^\/(edit|vfx)\b/i.test(text)) { addSys('📎 Mundu photo attach cheyyandi, taruvata `/edit background ni beach ga marchu` ani rayandi.'); return; } }
   if (text.startsWith('/') && !attach.length) { const handled = await command(text); if (handled) return; }
   const um = { role: 'user', content: text || '(photo)', t: now() };
   let vision = false;
@@ -661,6 +664,86 @@ async function makeSlideshow(idea) {
   } catch (e) {
     card.remove(); addSys(e.name === 'AbortError' ? '⏹ Video aapesam' : '❌ Video fail: ' + e.message);
   } finally { statusEl = null; setBusy(false); }
+}
+
+/* ================= Photo edit / VFX: HF Qwen-Edit -> HF FLUX Kontext -> Puter -> local canvas VFX (unlimited) ================= */
+const EDIT_RE = /\b(edit|change|make|add|remove|replace|vfx|effect|effects|background|bg|style|convert|turn|cartoon|anime|ghibli|marchu|maarchu|cheyyi|chey|cheyyu|pettu|teeseyi|teesey|glow|neon|fire|rain|snow|cinematic|vintage|sketch|poster)\b/i;
+async function gradioCall(space, ep, data, maxMs) {
+  const base = 'https://' + space.toLowerCase().replace(/[\/._]/g, '-') + '.hf.space/gradio_api';
+  const au = S.hfToken ? { Authorization: 'Bearer ' + S.hfToken.trim() } : {};
+  const r = await fetch(base + '/call/' + ep, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, au), body: JSON.stringify({ data }) });
+  if (!r.ok) throw new Error(space + ' ' + r.status);
+  const { event_id } = await r.json();
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), maxMs || 240000);
+  try {
+    const txt = await (await fetch(base + '/call/' + ep + '/' + event_id, { headers: au, signal: ctl.signal })).text();
+    const ev = [...txt.matchAll(/event: (\w+)\ndata: (.*)/g)]; const last = ev[ev.length - 1];
+    if (!last || last[1] !== 'complete') { const m = (last && last[2]) || ''; throw new Error(/quota|limit/i.test(m) ? 'quota' : (space + ': ' + m.slice(0, 90))); }
+    const d = JSON.parse(last[2]); const f = d[0] && (d[0].image || d[0].video || d[0]);
+    return (f && (f.url || (f.path ? base + '/file=' + f.path : ''))) || '';
+  } finally { clearTimeout(to); }
+}
+async function puterEdit(prompt, dataUrl) {
+  const p = await puterReady(); if (!p) return null;
+  const m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl); if (!m) return null;
+  const el = await p.ai.txt2img(prompt, { model: 'gemini-2.5-flash-image-preview', input_image: m[2], input_image_mime_type: m[1] });
+  return el && (el.src || String(el));
+}
+/* local VFX: always free, unlimited, works offline */
+async function localVfx(dataUrl, instr) {
+  const t = instr.toLowerCase(); const im = await loadImage(dataUrl);
+  const c = document.createElement('canvas'); c.width = im.naturalWidth || im.width; c.height = im.naturalHeight || im.height;
+  const x = c.getContext('2d'); const W = c.width, H = c.height; const has = (re) => re.test(t);
+  let f = '';
+  if (has(/b&w|black and white|black & white|bw|grey|gray/)) f += 'grayscale(1) contrast(1.2) ';
+  if (has(/vintage|old|retro|sepia/)) f += 'sepia(0.7) contrast(1.1) saturate(0.8) ';
+  if (has(/night|dark|neon|cyber/)) f += 'brightness(0.65) contrast(1.25) saturate(1.4) hue-rotate(-15deg) ';
+  if (has(/cinematic|movie|film/)) f += 'contrast(1.15) saturate(1.15) ';
+  if (has(/bright|light/)) f += 'brightness(1.2) ';
+  if (has(/sketch|pencil/)) f += 'grayscale(1) contrast(2.2) brightness(1.3) ';
+  if (has(/cartoon|anime|poster/)) f += 'saturate(1.9) contrast(1.4) ';
+  x.filter = f.trim() || 'contrast(1.1) saturate(1.2)'; x.drawImage(im, 0, 0, W, H); x.filter = 'none';
+  const ov = (col, op) => { x.globalAlpha = op; x.fillStyle = col; x.fillRect(0, 0, W, H); x.globalAlpha = 1; };
+  if (has(/cinematic|movie|film/)) { x.globalCompositeOperation = 'soft-light'; ov('#0b6d78', 0.35); x.globalCompositeOperation = 'overlay'; ov('#ff8a3d', 0.18); x.globalCompositeOperation = 'source-over'; x.fillStyle = '#000'; x.fillRect(0, 0, W, H * 0.1); x.fillRect(0, H * 0.9, W, H * 0.1); }
+  if (has(/neon|cyber/)) { x.globalCompositeOperation = 'screen'; const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, 'rgba(255,0,200,.35)'); g.addColorStop(1, 'rgba(0,220,255,.35)'); x.fillStyle = g; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'source-over'; }
+  if (has(/glow|bloom|dream|magic/)) { x.globalCompositeOperation = 'screen'; x.filter = 'blur(' + Math.round(W / 60) + 'px) brightness(1.1)'; x.globalAlpha = 0.55; x.drawImage(c, 0, 0); x.filter = 'none'; x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; }
+  if (has(/fire|flame|explosion|blast|agni/)) { const g = x.createLinearGradient(0, H, 0, H * 0.35); g.addColorStop(0, 'rgba(255,80,0,.75)'); g.addColorStop(1, 'rgba(255,160,0,0)'); x.globalCompositeOperation = 'screen'; x.fillStyle = g; x.fillRect(0, 0, W, H); for (let i = 0; i < 160; i++) { x.fillStyle = 'rgba(255,' + (120 + Math.random() * 120 | 0) + ',0,' + Math.random().toFixed(2) + ')'; x.beginPath(); x.arc(Math.random() * W, H * 0.4 + Math.random() * H * 0.6, 1 + Math.random() * W / 250, 0, 7); x.fill(); } x.globalCompositeOperation = 'source-over'; }
+  if (has(/rain|varsham/)) { ov('#1d2b3a', 0.25); x.strokeStyle = 'rgba(220,230,255,.45)'; x.lineWidth = Math.max(1, W / 700); for (let i = 0; i < 700; i++) { const a = Math.random() * W, b = Math.random() * H, l = H / 25 + Math.random() * H / 25; x.beginPath(); x.moveTo(a, b); x.lineTo(a - l * 0.25, b + l); x.stroke(); } }
+  if (has(/snow|manchu/)) { for (let i = 0; i < 500; i++) { x.fillStyle = 'rgba(255,255,255,' + (0.5 + Math.random() * 0.5).toFixed(2) + ')'; x.beginPath(); x.arc(Math.random() * W, Math.random() * H, 1 + Math.random() * W / 300, 0, 7); x.fill(); } }
+  if (has(/light ?leak|sun ?ray|god ?ray|lens flare/)) { const g = x.createRadialGradient(W * 0.85, H * 0.1, 0, W * 0.85, H * 0.1, W * 0.8); g.addColorStop(0, 'rgba(255,240,200,.85)'); g.addColorStop(1, 'rgba(255,200,120,0)'); x.globalCompositeOperation = 'screen'; x.fillStyle = g; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'source-over'; }
+  if (has(/vintage|old|retro|grain|film/)) { for (let i = 0; i < W * H / 60; i++) { x.fillStyle = 'rgba(' + (Math.random() < 0.5 ? '0,0,0' : '255,255,255') + ',.08)'; x.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5); } }
+  const v = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.45)'); x.fillStyle = v; x.fillRect(0, 0, W, H);
+  const tm = /(?:text|title|rayi|raayi|rasi)\s*[:=]\s*["']?([^"'\n]{1,60})/i.exec(instr);
+  if (tm) { const fs = Math.round(W / 11); x.font = '900 ' + fs + 'px system-ui, sans-serif'; x.textAlign = 'center'; x.lineWidth = fs / 7; x.strokeStyle = 'rgba(0,0,0,.85)'; x.fillStyle = '#fff'; x.shadowColor = 'rgba(255,170,0,.9)'; x.shadowBlur = fs / 2; x.strokeText(tm[1], W / 2, H * 0.86); x.fillText(tm[1], W / 2, H * 0.86); x.shadowBlur = 0; }
+  return c.toDataURL('image/jpeg', 0.9);
+}
+async function editImage(instr, dataUrl) {
+  if (busy) { toast('Konchem wait – inka pani avthondi'); return; }
+  setBusy(true);
+  const card = document.createElement('div'); card.className = 'msg bot'; card.innerHTML = '<b>🪄 Photo edit: ' + esc(instr) + '</b>';
+  statusEl = document.createElement('div'); statusEl.className = 'meta'; card.appendChild(statusEl); msgsEl().appendChild(card); scrollDown();
+  const t0 = now(); let stage = 'AI edit'; const tick = setInterval(() => setStatus('🪄 ' + stage + '… ' + Math.round((now() - t0) / 1000) + 's (app open lo unchandi)'), 1000);
+  const pr = await exactPrompt(instr);
+  const img = { url: dataUrl, meta: { _type: 'gradio.FileData' } };
+  const tries = [
+    ['HF Qwen Image Edit', () => (S.useHF !== false ? gradioCall('multimodalart/Qwen-Image-Edit-Fast', 'infer', [img, pr, 0, true, 1, 8, true]) : null)],
+    ['HF FLUX Kontext', () => (S.useHF !== false ? gradioCall('black-forest-labs/FLUX.1-Kontext-Dev', 'infer', [img, pr, 0, true, 2.5, 28]) : null)],
+    ['Puter', () => (S.usePuter && S.puterUser ? puterEdit(pr, dataUrl) : null)],
+    ['Local VFX (unlimited)', () => localVfx(dataUrl, instr)]
+  ];
+  let out = '', via = '';
+  for (const [name, fn] of tries) {
+    stage = name;
+    try { out = await fn(); if (out) { via = name; break; } } catch (e) { logHealth('warn', 'edit ' + name + ': ' + ((e && e.message) || e)); }
+  }
+  clearInterval(tick); statusEl.remove(); statusEl = null; setBusy(false);
+  if (!out) { card.innerHTML += '<div class="meta">❌ Edit avvaledu – malli try cheyyandi.</div>'; return; }
+  addImg(card, out);
+  const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = '✨ ' + via + (via.startsWith('Local') ? ' – AI busy/limit, free effects vaadanu' : ''); card.appendChild(meta);
+  const again = document.createElement('button'); again.className = 'btn'; again.textContent = '✏️ Deenne malli edit'; again.style.marginTop = '6px';
+  again.onclick = async () => { try { const im = await loadImage(out); const c = document.createElement('canvas'); const k = Math.min(1, 1024 / Math.max(im.width, im.height)); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); const d = c.toDataURL('image/jpeg', 0.85); attach = [{ type: 'img', name: 'edit.jpg', full: d, thumb: d }]; renderAttach(); $('#inp').focus(); toast('Photo attach ayyindi – inka em cheyyalo rayandi'); } catch (e) { toast('❌ ' + e.message); } };
+  card.appendChild(again);
+  chat.push({ role: 'assistant', content: '🪄 ' + instr, images: [out.startsWith('data:') ? '' : out].filter(Boolean), t: now(), via }); saveChat(); scrollDown();
 }
 
 /* ================= Hugging Face free daily GPU (Wan 2.2 image-to-video) ================= */
@@ -879,6 +962,7 @@ const HELP = `**Commands**
 - \`/video <idea>\` – AI images tho video (reel) chestundi, download cheyochu
 - \`/app <em app kavali>\` – full app/website/game build chesi preview chupistundi, GitHub lo publish cheyochu
 - \`/apps\` – nuvvu build chesina apps list
+- 📎 photo + \`/edit <em cheyyalo>\` – mee photo edit/VFX (background, cartoon, fire, rain, neon, text: Sai…)
 - \`/img 4 <idea>\` – 4 images okkesari (max 6). 'vertical', 'wide' ani rasthe aa size
 - \`/videos 3 <idea>\` – okkesari chala videos (max 5)
 - \`/slideshow <idea>\` – free AI-images slideshow video
@@ -1464,7 +1548,7 @@ function init() {
   window.addEventListener('offline', () => { toast('📴 Offline – internet vachaka AI pani chestundi'); });
 
   // test / debug hooks
-  window.SaiAgent = { imgUrl, hfImage, imgFallback, exactPrompt, hfVideo, makeVideosMany, makeSlideshow, puterPublish, makeVideo, buildApp, extractHtml, callLLM, providers, processTags, md, applyEdits, checkUpdate, state: () => ({ S, chat, memory, todos, provStats }) };
+  window.SaiAgent = { editImage, localVfx, gradioCall, imgUrl, hfImage, imgFallback, exactPrompt, hfVideo, makeVideosMany, makeSlideshow, puterPublish, makeVideo, buildApp, extractHtml, callLLM, providers, processTags, md, applyEdits, checkUpdate, state: () => ({ S, chat, memory, todos, provStats }) };
 
   // boot OK -> reset watchdog counter
   if (!PREVIEW && !LKG_MODE) localStorage.setItem('sai_boot_fails', '0');
