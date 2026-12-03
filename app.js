@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   groqModels: 'openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b',
   geminiModel: 'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite',
   orModel: 'openrouter/free',
-  usePollinations: true, usePuter: true, puterUser: '',
+  usePollinations: true, usePuter: true, puterUser: '', useHF: true, hfToken: '', hfSpace: '', xUrl: '', xKey: '', xModel: '',
   theme: 'dark', voiceLang: 'te-IN', tts: false,
   ghToken: '', ghOwner: 'Saibabu-Dev-Test', ghRepo: 'Sai-agent', ghBranch: 'main',
   setupDone: false
@@ -240,6 +240,7 @@ function providers() {
   if (S.groqKey) gm.forEach((m) => list.push({ id: 'groq', name: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: S.groqKey, model: m, stream: true }));
   if (S.geminiKey) String(S.geminiModel || DEFAULT_SETTINGS.geminiModel).split(',').map((x) => x.trim()).filter(Boolean).forEach((m) => list.push({ id: 'gemini', name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: S.geminiKey, model: m, stream: true, vision: true }));
   if (S.orKey) list.push({ id: 'openrouter', name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: S.orKey, model: (S.orModel || 'openrouter/free').trim(), stream: true, extraHeaders: { 'X-Title': 'Sai Agent' } });
+  if (S.xUrl && S.xKey && S.xModel) list.push({ id: 'extra', name: 'Extra AI', url: S.xUrl.trim(), key: S.xKey.trim(), model: S.xModel.trim(), stream: true });
   if (S.usePuter && S.puterUser) list.push({ id: 'puter', name: 'Puter (free acct)', url: '', key: '', model: 'default', stream: true });
   if (S.usePollinations !== false) list.push({ id: 'pollinations', name: 'Pollinations (no key)', url: 'https://text.pollinations.ai/openai', key: '', model: 'openai', stream: false, vision: true });
   return list;
@@ -610,6 +611,37 @@ async function makeSlideshow(idea) {
   } finally { statusEl = null; setBusy(false); }
 }
 
+/* ================= Hugging Face free daily GPU (Wan 2.2 image-to-video) ================= */
+const HF_SPACE_DEF = 'zerogpu-aoti/wan2-2-fp8da-aoti-faster';
+function hfBase() { const sp = (S.hfSpace || HF_SPACE_DEF).trim(); return 'https://' + sp.toLowerCase().replace(/[\/._]/g, '-') + '.hf.space/gradio_api'; }
+async function hfVideo(idea, img) {
+  const base = hfBase();
+  const imgUrl = img || ('https://image.pollinations.ai/prompt/' + encodeURIComponent(idea + ', cinematic, vertical, high detail') + '?width=480&height=832&nologo=true&seed=' + Math.floor(Math.random() * 1e6));
+  const h = { 'Content-Type': 'application/json' }; if (S.hfToken) h.Authorization = 'Bearer ' + S.hfToken.trim();
+  const body = { data: [{ url: imgUrl, meta: { _type: 'gradio.FileData' } }, idea + ', smooth natural motion, cinematic', 6, '', 3.5, 1, 1, 42, true] };
+  const r = await fetch(base + '/call/generate_video', { method: 'POST', headers: h, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('HF ' + r.status);
+  const { event_id } = await r.json();
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 300000);
+  try {
+    const sr = await fetch(base + '/call/generate_video/' + event_id, { headers: S.hfToken ? { Authorization: 'Bearer ' + S.hfToken.trim() } : {}, signal: ctl.signal });
+    const txt = await sr.text();
+    const ev = [...txt.matchAll(/event: (\w+)\ndata: (.*)/g)];
+    const last = ev[ev.length - 1];
+    if (!last || last[1] !== 'complete') { const m = (last && last[2]) || ''; throw new Error(/quota|limit/i.test(m) ? 'quota' : 'HF video error ' + m.slice(0, 100)); }
+    const d = JSON.parse(last[2]); const v = d[0] && (d[0].video || d[0]);
+    const url = v && (v.url || (v.path ? base.replace('/gradio_api', '') + '/gradio_api/file=' + v.path : ''));
+    if (!url) throw new Error('HF video url ledu');
+    return url;
+  } finally { clearTimeout(to); }
+}
+async function makeVideosMany(n, idea) {
+  n = Math.max(1, Math.min(5, n | 0));
+  const angles = ['wide shot', 'close-up', 'aerial drone view', 'slow pan', 'golden hour light'];
+  for (let i = 0; i < n; i++) { addSys('🎬 Video ' + (i + 1) + '/' + n); await makeVideo(idea + (n > 1 ? ', ' + angles[i % angles.length] : '')); }
+  addSys('✅ ' + n + ' videos ready.');
+}
+
 /* ================= Puter (free account, no API key): AI video, AI chat backup, free app hosting ================= */
 let puterLoading = null;
 function loadPuter() {
@@ -653,6 +685,24 @@ async function puterVideo(idea, img) {
 }
 async function makeVideo(idea, img) {
   if (busy) { toast('Konchem wait – inka pani avthondi'); return; }
+  if (S.useHF !== false) {
+    setBusy(true);
+    const card = document.createElement('div'); card.className = 'msg bot'; card.innerHTML = '<b>🎬 AI Video (free HF GPU): ' + esc(idea) + '</b>';
+    statusEl = document.createElement('div'); statusEl.className = 'meta'; card.appendChild(statusEl); msgsEl().appendChild(card); scrollDown();
+    const t0 = now(); const tick = setInterval(() => setStatus('🎬 Real AI motion video avthondi… ' + Math.round((now() - t0) / 1000) + 's (app open lo unchandi)'), 1000);
+    let src = null, err = '';
+    try { src = await hfVideo(idea, img); } catch (e) { err = (e && e.message) || String(e); }
+    clearInterval(tick); statusEl.remove(); statusEl = null; setBusy(false);
+    if (src) {
+      const v = document.createElement('video'); v.className = 'vid'; v.src = src; v.controls = true; v.playsInline = true; v.loop = true; card.appendChild(v);
+      const a = document.createElement('a'); a.href = src; a.target = '_blank'; a.rel = 'noopener'; a.download = 'sai-video.mp4'; a.className = 'btn pri'; a.style.display = 'inline-block'; a.style.marginTop = '6px'; a.textContent = '⬇️ Download / open'; card.appendChild(a);
+      chat.push({ role: 'assistant', content: '🎬 AI video: ' + idea + '\n' + src, t: now(), via: 'HF Wan 2.2' }); saveChat(); scrollDown();
+      return;
+    }
+    card.remove();
+    if (err === 'quota') addSys(S.hfToken ? '💡 Ee roju HF free GPU aipoyindi (repu reset). Next option try chestunna.' : '💡 HF free GPU ee roju aipoyindi. Settings lo free HF token pedithe ekkuva vastundi. Next option try chestunna.');
+    else logHealth('warn', 'HF video: ' + err);
+  }
   if (S.usePuter && S.puterUser) {
     setBusy(true);
     const card = document.createElement('div'); card.className = 'msg bot'; card.innerHTML = '<b>🎬 AI Video: ' + esc(idea) + '</b>';
@@ -777,6 +827,7 @@ const HELP = `**Commands**
 - \`/video <idea>\` – AI images tho video (reel) chestundi, download cheyochu
 - \`/app <em app kavali>\` – full app/website/game build chesi preview chupistundi, GitHub lo publish cheyochu
 - \`/apps\` – nuvvu build chesina apps list
+- \`/videos 3 <idea>\` – okkesari chala videos (max 5)
 - \`/slideshow <idea>\` – free AI-images slideshow video
 - 📎 photo + \`/video <motion>\` – photo ni video ga marchu (Puter)
 - ☁️ Settings lo Puter connect → real AI videos + free app hosting
@@ -808,6 +859,7 @@ async function command(text) {
     case '/video': case '/reel': if (!arg) { addSys('Usage: `/video Godavari sunset lo boat journey`'); return true; } { const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); } await makeVideo(arg); return true;
     case '/app': case '/build': if (!arg) { addSys('Usage: `/app Telugu quiz game with score`'); return true; } { const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); } await buildApp(arg); return true;
     case '/apps': openApps(); return true;
+    case '/videos': { const mm = arg.match(/^(\d+)\s+(.+)/); if (!mm) { addSys('Usage: `/videos 3 Godavari boat journey`'); return true; } const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); await makeVideosMany(+mm[1], mm[2]); return true; }
     case '/slideshow': if (!arg) { addSys('Usage: `/slideshow Hyderabad trip memories`'); return true; } await makeSlideshow(arg); return true;
     case '/upgrade': await upgrade(arg); return true;
     case '/rollback': await rollback(); return true;
@@ -893,6 +945,16 @@ function openSettings(first) {
   '<label>Groq models (order lo, comma tho)</label><input id="sGroqM" value="' + esc(S.groqModels) + '">' +
   '<label>Gemini models (order lo, comma tho)</label><input id="sGemM" value="' + esc(S.geminiModel) + '">' +
   '<label>OpenRouter model</label><input id="sOrM" value="' + esc(S.orModel) + '">' +
+  '<h3>🎬 Hugging Face – free daily video GPU</h3>' +
+  '<div class="hint">Real AI motion videos, roju free (token lekapothe ~2 min GPU, free token tho ~5 min, prathi roju reset). Token: <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a> → Create token → Read.</div>' +
+  '<label>HF token (optional, free)</label><input id="sHf" type="password" autocomplete="off" placeholder="hf_..." value="' + esc(S.hfToken) + '">' +
+  '<label>Video Space (maarchakandi)</label><input id="sHfS" value="' + esc(S.hfSpace || HF_SPACE_DEF) + '">' +
+  '<div class="tog"><input type="checkbox" id="sHfOn" ' + (S.useHF !== false ? 'checked' : '') + '><span>HF video vaadu (first try)</span></div>' +
+  '<h3>➕ Extra AI (any OpenAI-compatible, optional)</h3>' +
+  '<div class="hint">Inko free AI key unte ikkada pettandi – limit aipothe automatic ga idi vaadutundi.</div>' +
+  '<label>URL</label><input id="sXu" placeholder="https://.../v1/chat/completions" value="' + esc(S.xUrl) + '">' +
+  '<label>Key</label><input id="sXk" type="password" autocomplete="off" value="' + esc(S.xKey) + '">' +
+  '<label>Model</label><input id="sXm" value="' + esc(S.xModel) + '">' +
   '<h3>☁️ Puter – free account (no key)</h3>' +
   '<div class="hint">Real AI <b>videos</b>, AI chat backup, apps ki free <b>live hosting</b>. Free monthly credits (Puter isthundi). Google tho sign in cheyochu.</div>' +
   '<button class="btn" id="sPuter">' + (S.puterUser ? '✅ Connected: ' + esc(S.puterUser) : '🔗 Puter connect (free)') + '</button>' +
@@ -931,6 +993,8 @@ function openSettings(first) {
       S.tts = $('#sTts', p).checked; S.autoSendVoice = $('#sAuto', p).checked;
       S.ghToken = $('#sGhT', p).value.trim(); S.ghOwner = $('#sGhO', p).value.trim(); S.ghRepo = $('#sGhR', p).value.trim(); S.ghBranch = $('#sGhB', p).value.trim() || 'main';
       S.usePuter = $('#sPutOn', p).checked;
+      S.useHF = $('#sHfOn', p).checked; S.hfToken = $('#sHf', p).value.trim(); S.hfSpace = ($('#sHfS', p).value.trim() === HF_SPACE_DEF) ? '' : $('#sHfS', p).value.trim();
+      S.xUrl = $('#sXu', p).value.trim(); S.xKey = $('#sXk', p).value.trim(); S.xModel = $('#sXm', p).value.trim();
       S.setupDone = true;
       // new keys -> forget old "bad key" blocks
       Object.keys(provStats).forEach((k) => { if (k.endsWith('|*')) delete provStats[k]; else provStats[k].failUntil = 0; });
@@ -1345,7 +1409,7 @@ function init() {
   window.addEventListener('offline', () => { toast('📴 Offline – internet vachaka AI pani chestundi'); });
 
   // test / debug hooks
-  window.SaiAgent = { makeSlideshow, puterPublish, makeVideo, buildApp, extractHtml, callLLM, providers, processTags, md, applyEdits, checkUpdate, state: () => ({ S, chat, memory, todos, provStats }) };
+  window.SaiAgent = { hfVideo, makeVideosMany, makeSlideshow, puterPublish, makeVideo, buildApp, extractHtml, callLLM, providers, processTags, md, applyEdits, checkUpdate, state: () => ({ S, chat, memory, todos, provStats }) };
 
   // boot OK -> reset watchdog counter
   if (!PREVIEW && !LKG_MODE) localStorage.setItem('sai_boot_fails', '0');
