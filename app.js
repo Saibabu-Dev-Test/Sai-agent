@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   groqModels: 'openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b',
   geminiModel: 'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite',
   orModel: 'openrouter/free',
-  usePollinations: true, usePuter: true, puterUser: '', useHF: true, hfToken: '', hfSpace: '', xUrl: '', xKey: '', xModel: '',
+  usePollinations: true, autoWeb: true, usePuter: true, puterUser: '', useHF: true, hfToken: '', hfSpace: '', xUrl: '', xKey: '', xModel: '',
   theme: 'dark', voiceLang: 'te-IN', tts: false,
   ghToken: '', ghOwner: 'Saibabu-Dev-Test', ghRepo: 'Sai-agent', ghBranch: 'main',
   setupDone: false
@@ -272,6 +272,7 @@ SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own li
 - [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create an image or photo.
 - [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
 - [APP: full description of the app/website/game to build] -> when the user asks to build an app, website, tool or game. The app writes and previews it.
+WEB: The app searches the internet automatically for news/current questions and adds LIVE WEB RESULTS below. If a question needs current info and there are no live results, do not guess: say you could not confirm and suggest `/web <question>`.
 For normal coding questions, just answer with markdown code blocks. You CAN see photos the user attaches.
 Never explain the tags. Do not invent facts; if unsure, say so.
 
@@ -428,6 +429,74 @@ async function callLLM(messages, onToken, signal, opts) {
   throw new Error('Anni AI providers fail ayyayi:\n' + errors.join('\n') + (onlyPol ? '\n\n💡 Pollinations free = 45 sec ki 1 reply matrame. Fast & reliable kosam Settings lo free Groq key pettandi.' : ''));
 }
 
+
+/* ================= Live web search (free, no key) ================= */
+const WEB_RE = /(news|vartha|varthalu|latest|today|ee roju|eeroju|ippudu|ipudu|current|recent|live|score|result|gelich|gelicha|won |winner|election|ennika|chairman|chairperson|mayor|minister|\bcm\b|\bmla\b|\bmp\b|price|rate|dhara|gold|petrol|weather|vatavaranam|varsham|match|ipl|cricket|stock|share|release|trailer|box office|collection|2025|2026|2027|who is|evaru|eppudu|when is|ఈరోజు|వార్త|ఎవరు|గెలి|ధర|ఫలిత)/i;
+function needsWeb(t) { if (S.autoWeb === false) return false; t = String(t || ''); if (t.length < 4 || t.startsWith('/')) return false; return WEB_RE.test(t); }
+async function fetchT(url, ms) { const c = new AbortController(); const tm = setTimeout(() => c.abort(), ms || 15000); try { const r = await fetch(url, { signal: c.signal, headers: { Accept: 'text/plain' } }); if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status }); return await r.text(); } finally { clearTimeout(tm); } }
+async function webQuery(text, hist) {
+  // turn Tenglish / follow-up into a short English search query (fast), fallback = raw text
+  try {
+    const prev = (hist || []).slice(-4).map((m) => m.role + ': ' + String(m.content).slice(0, 300)).join('\n');
+    const r = await callLLM([{ role: 'system', content: 'Write ONE short web search query in English (max 12 words) for the user\'s last question. Keep place/person names exactly. Add the year if it is about recent events. Output only the query, nothing else.' }, { role: 'user', content: (prev ? 'Chat so far:\n' + prev + '\n\n' : '') + 'Last question: ' + text }], null, null, { timeoutMs: 9000 });
+    const q = stripThink(r.text || '').replace(/^["'`\s]+|["'`\s]+$/g, '').split('\n')[0].slice(0, 160);
+    if (q.length > 3) return q;
+  } catch (e) { if (e.name === 'AbortError') throw e; }
+  return text.replace(/\s+/g, ' ').slice(0, 160);
+}
+function ddgParse(mdTxt) {
+  const out = []; const re = /##\s*\[([^\]]+)\]\((https?:\/\/[^)]+)\)([\s\S]*?)(?=\n##\s*\[|$)/g; let m;
+  while ((m = re.exec(mdTxt)) && out.length < 8) {
+    let url = m[2]; const u = /[?&]uddg=([^&]+)/.exec(url); if (u) { try { url = decodeURIComponent(u[1]); } catch (_) {} }
+    if (/duckduckgo\.com\/y\.js|ad_domain|ad_provider/.test(url)) continue;
+    const snip = m[3].replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+    const sn = snip.replace(/^\S*(www\.)?[a-z0-9.-]+\.[a-z]{2,}\S*\s*/i, '').slice(0, 400);
+    out.push({ title: m[1].replace(/\*\*/g, '').trim(), url, snippet: sn });
+  }
+  return out;
+}
+async function webSearch(q, news) {
+  let res = [];
+  try { const t = await fetchT('https://r.jina.ai/https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + (news ? '&df=m' : '') + '&kl=in-en', 20000); res = ddgParse(t); if (!res.length && news) res = ddgParse(await fetchT('https://r.jina.ai/https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + '&kl=in-en', 20000)); }
+  catch (e) { logHealth('warn', 'Web search (DuckDuckGo) fail: ' + e.message); }
+  if (!res.length) {
+    try { const j = JSON.parse(await fetchT('https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=4&srsearch=' + encodeURIComponent(q), 12000));
+      res = (j.query && j.query.search || []).map((x) => ({ title: x.title + ' (Wikipedia)', url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(x.title.replace(/ /g, '_')), snippet: x.snippet.replace(/<[^>]+>/g, '') })); }
+    catch (e) { logHealth('warn', 'Wikipedia search fail: ' + e.message); }
+  }
+  // read the top 2 pages for real details
+  await Promise.all(res.slice(0, 2).map(async (r) => { try { const t = await fetchT('https://r.jina.ai/' + r.url, 15000); r.page = t.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\n{3,}/g, '\n\n').slice(0, 3500); } catch (_) {} }));
+  return res;
+}
+async function groqWebAnswer(messages) {
+  // backup: Groq built-in browser search (free key)
+  if (!S.groqKey) return null;
+  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.groqKey },
+    body: JSON.stringify({ model: 'openai/gpt-oss-120b', messages, tools: [{ type: 'browser_search' }], tool_choice: 'required', reasoning_effort: 'low', stream: false, max_completion_tokens: 2048 }) });
+  if (!r.ok) throw new Error('Groq search HTTP ' + r.status);
+  const j = await r.json(); const t = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+  return t ? String(t).replace(/【[^】]*】/g, '') : null;
+}
+async function geminiWebAnswer(messages) {
+  // backup: Gemini + Google Search grounding (free key, monthly free searches)
+  if (!S.geminiKey) return null;
+  const model = String(S.geminiModel || DEFAULT_SETTINGS.geminiModel).split(',')[0].trim();
+  const sys = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
+  const contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: typeof m.content === 'string' ? m.content : (m.content[0] && m.content[0].text) || '' }] }));
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(S.geminiKey), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, tools: [{ google_search: {} }] }) });
+  if (!r.ok) throw new Error('Gemini search HTTP ' + r.status);
+  const j = await r.json(); const c = j.candidates && j.candidates[0];
+  const t = c && c.content && (c.content.parts || []).map((p) => p.text || '').join('');
+  const src = ((c && c.groundingMetadata && c.groundingMetadata.groundingChunks) || []).map((g) => g.web).filter(Boolean).slice(0, 4);
+  return t ? { text: t, sources: src.map((w) => ({ title: w.title || 'source', url: w.uri })) } : null;
+}
+function webBlock(q, res) {
+  const d = new Date().toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' });
+  return '\n\nLIVE WEB RESULTS (searched just now, ' + d + ', query: "' + q + '"):\n' + res.map((r, i) => '[' + (i + 1) + '] ' + r.title + '\nURL: ' + r.url + '\n' + r.snippet + (r.page ? '\nPAGE TEXT:\n' + r.page : '')).join('\n\n') +
+    '\n\nRULES FOR THIS ANSWER: Answer from these live results, they are newer than your training. Give the exact fact first (names, numbers, dates). Mention the source name briefly like (source: site). If the results do not answer it, say clearly "internet lo clear info dorakaledu" and give what you found. Never guess or invent.';
+}
+
 /* ================= Chat rendering ================= */
 const msgsEl = () => $('#msgs');
 function bubble(m) {
@@ -490,7 +559,8 @@ async function send(textIn) {
   await ask(vision);
 }
 
-async function ask(vision) {
+async function ask(vision, aopt) {
+  aopt = aopt || {};
   const hist = chat.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-16).map((m) => {
     if (m._full && m._full.length) return { role: m.role, content: [{ type: 'text', text: m.content }].concat(m._full.map((u) => ({ type: 'image_url', image_url: { url: u } }))) };
     return { role: m.role, content: m.content + (m.thumbs ? ' [photo pampanu]' : '') };
@@ -508,9 +578,27 @@ async function ask(vision) {
     if (raf) return;
     raf = requestAnimationFrame(() => { raf = 0; body.innerHTML = md(visibleText(latest)); scrollDown(); });
   };
-  let res = null, stopped = false, partial = '';
+  let res = null, stopped = false, partial = '', sources = [], webVia = '';
+  const lastU = [...chat].reverse().find((m) => m.role === 'user');
+  const qText = aopt.query || (lastU ? lastU.content : '');
+  if (!vision && (aopt.forceWeb || needsWeb(qText))) {
+    try {
+      setStatus('🌐 Internet lo vetukutunna…');
+      const q = aopt.query || await webQuery(qText, hist.slice(0, -1));
+      setStatus('🌐 Search: ' + q);
+      const wr = await webSearch(q, aopt.news || /news|vartha|latest|today|ippudu|ee roju/i.test(qText));
+      if (wr.length) { messages[0].content += webBlock(q, wr); sources = wr.slice(0, 4).map((r) => ({ title: r.title, url: r.url })); webVia = ' · 🌐 web'; }
+      else {
+        setStatus('🌐 Groq/Gemini search try chestunna…');
+        let g = null;
+        try { const t = await groqWebAnswer(messages); if (t) g = { text: t, provider: { name: 'Groq', model: 'gpt-oss-120b + browser search' } }; } catch (e) { logHealth('warn', e.message); }
+        if (!g) { try { const gm = await geminiWebAnswer(messages); if (gm) { g = { text: gm.text, provider: { name: 'Gemini', model: 'Google Search' } }; sources = gm.sources; } } catch (e) { logHealth('warn', e.message); } }
+        if (g) res = g; else messages[0].content += '\n\nNOTE: Live web search just failed. This question needs current info: say honestly you could not check the internet right now, tell the user to try again in 1 minute or use /web, and do not guess.';
+      }
+    } catch (e) { if (e.name === 'AbortError') { d.remove(); setBusy(false); statusEl = null; return; } logHealth('warn', 'Web step: ' + e.message); }
+  }
   try {
-    res = await callLLM(messages, onToken, curAbort.signal, vision ? { vision: true, timeoutMs: 60000 } : undefined);
+    if (!res) res = await callLLM(messages, onToken, curAbort.signal, vision ? { vision: true, timeoutMs: 60000 } : (webVia ? { timeoutMs: 40000 } : undefined));
   } catch (e) {
     if (e.name === 'AbortError') { stopped = true; partial = e.partial || latest; }
     else { d.remove(); setBusy(false); statusEl = null; addSys('❌ ' + e.message + '\n\nHealth 🩺 chudandi leda Settings lo keys check cheyyandi.'); return; }
@@ -519,7 +607,8 @@ async function ask(vision) {
   d.remove(); statusEl = null;
   const raw = res ? res.text : partial;
   const { text, images, notes, jobs } = processTags(raw || '');
-  const am = { role: 'assistant', content: (text || (stopped ? '_(aapesam)_' : '…')) + (stopped && text ? '\n\n_(aapesam ⏹)_' : ''), images, t: now(), via: res ? res.provider.name + ' · ' + res.provider.model : 'stopped' };
+  const srcMd = sources.length && text ? '\n\n🌐 **Sources:** ' + sources.map((r, i) => '[' + (i + 1) + '. ' + String(r.title).replace(/[\[\]]/g, '').slice(0, 50) + '](' + r.url + ')').join(' · ') : '';
+  const am = { role: 'assistant', content: (text || (stopped ? '_(aapesam)_' : '…')) + srcMd + (stopped && text ? '\n\n_(aapesam ⏹)_' : ''), images, t: now(), via: res ? res.provider.name + ' · ' + res.provider.model + webVia : 'stopped' };
   chat.push(am);
   notes.forEach((n) => chat.push({ role: 'sys', content: n, t: now() }));
   saveChat();
@@ -958,6 +1047,8 @@ function openApps() {
 
 /* ================= Commands ================= */
 const HELP = `**Commands**
+- \`/web <question>\` – internet lo live ga vetiki cheptundi (news, results, prices). Auto ga kuda chestundi
+- \`/news <topic>\` – latest news (topic lekapothe AP/India top news)
 - \`/img <prompt>\` – image generate chestundi
 - \`/video <idea>\` – AI images tho video (reel) chestundi, download cheyochu
 - \`/app <em app kavali>\` – full app/website/game build chesi preview chupistundi, GitHub lo publish cheyochu
@@ -998,6 +1089,7 @@ async function command(text) {
     case '/video': case '/reel': if (!arg) { addSys('Usage: `/video Godavari sunset lo boat journey`'); return true; } { const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); } await makeVideo(arg); return true;
     case '/app': case '/build': if (!arg) { addSys('Usage: `/app Telugu quiz game with score`'); return true; } { const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); } await buildApp(arg); return true;
     case '/apps': openApps(); return true;
+    case '/web': case '/search': case '/news': { const q = arg || (cmd === '/news' ? 'today top news Andhra Pradesh India' : ''); if (!q) { addSys('Usage: `/web Guntakal municipal chairman 2026` leda `/news cricket`'); return true; } const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); scrollDown(); await ask(false, { forceWeb: true, news: cmd === '/news', query: cmd === '/news' ? q + ' latest news' : q }); return true; }
     case '/videos': { const mm = arg.match(/^(\d+)\s+(.+)/); if (!mm) { addSys('Usage: `/videos 3 Godavari boat journey`'); return true; } const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); await makeVideosMany(+mm[1], mm[2]); return true; }
     case '/slideshow': if (!arg) { addSys('Usage: `/slideshow Hyderabad trip memories`'); return true; } await makeSlideshow(arg); return true;
     case '/upgrade': await upgrade(arg); return true;
@@ -1101,6 +1193,7 @@ function openSettings(first) {
   '<h3>🎨 Look & Voice</h3>' +
   '<div class="row"><div><label>Theme</label><select id="sTheme"><option value="dark">Dark</option><option value="light">Light</option></select></div>' +
   '<div><label>Mic language</label><select id="sLang"><option value="te-IN">Telugu (te-IN)</option><option value="en-IN">English (en-IN)</option></select></div></div>' +
+  '<div class="tog"><input type="checkbox" id="sWeb" ' + (S.autoWeb !== false ? 'checked' : '') + '><span>🌐 Auto web search (news/results/prices ki live info)</span></div>' +
   '<div class="tog"><input type="checkbox" id="sTts" ' + (S.tts ? 'checked' : '') + '><span>🔊 Replies ni gattiga chaduvu (TTS)</span></div>' +
   '<div class="tog"><input type="checkbox" id="sAuto" ' + (S.autoSendVoice ? 'checked' : '') + '><span>🎤 Mic aapagane auto-send</span></div>' +
   '<div class="tog"><input type="checkbox" id="sNotif"><span>🔔 Reminder notifications allow cheyyi</span></div>' +
@@ -1129,7 +1222,7 @@ function openSettings(first) {
       S.geminiModel = $('#sGemM', p).value.trim() || DEFAULT_SETTINGS.geminiModel;
       S.orModel = $('#sOrM', p).value.trim() || DEFAULT_SETTINGS.orModel;
       S.theme = $('#sTheme', p).value; S.voiceLang = $('#sLang', p).value;
-      S.tts = $('#sTts', p).checked; S.autoSendVoice = $('#sAuto', p).checked;
+      S.autoWeb = $('#sWeb', p).checked; S.tts = $('#sTts', p).checked; S.autoSendVoice = $('#sAuto', p).checked;
       S.ghToken = $('#sGhT', p).value.trim(); S.ghOwner = $('#sGhO', p).value.trim(); S.ghRepo = $('#sGhR', p).value.trim(); S.ghBranch = $('#sGhB', p).value.trim() || 'main';
       S.usePuter = $('#sPutOn', p).checked;
       S.useHF = $('#sHfOn', p).checked; S.hfToken = $('#sHf', p).value.trim(); S.hfSpace = ($('#sHfS', p).value.trim() === HF_SPACE_DEF) ? '' : $('#sHfS', p).value.trim();
