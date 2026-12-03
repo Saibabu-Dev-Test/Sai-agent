@@ -1589,7 +1589,9 @@ async function upgradePlugin(what, auto) {
       '\nRules: the code runs once at app start with SA in scope; register commands/buttons/css/hooks; wrap async work in try/catch and show friendly Tenglish errors with SA.say; keep it under 250 lines; must work on Android Chrome; no external scripts; no top-level await; no import/export. ' +
       'Output EXACTLY this format and nothing else:\nNAME: short-kebab-name\nDESC: one line what it does (Tenglish)\nUSE: one line how the user uses it (Tenglish, e.g. "/calc 5*8" or "top lo 🌙 button")\n```js\n<plugin code>\n```';
     const user = 'USER WANTS: ' + what + '\n\nExisting plugins:\n' + existing + (oldCode ? '\n\nUPDATE this plugin (' + target.name + '), current code:\n```js\n' + oldCode + '\n```' : '');
-    const res = await callLLM([{ role: 'system', content: sys }, { role: 'user', content: user }], null, curAbort.signal, { timeoutMs: 90000, temperature: 0.2, maxTokens: 6000 });
+    const att = (auto && auto.attempt) || 1;
+    const prefs = [null, S.geminiKey ? 'gemini' : 'openrouter', 'puter', 'pollinations', null];
+    const res = await callLLM([{ role: 'system', content: sys }, { role: 'user', content: user }], null, curAbort.signal, { timeoutMs: 90000, temperature: 0.2, maxTokens: 6000, prefer: prefs[att - 1] || null });
     const out = stripThink(res.text);
     const code = (out.match(/```(?:js|javascript)?\s*\n([\s\S]*?)```/) || [])[1];
     if (!code || code.length < 30) throw new Error('AI code ivvaledu');
@@ -1614,8 +1616,14 @@ async function upgradePlugin(what, auto) {
     addSys('🎉 **Ready: ' + name + '** (' + (target ? 'update' : 'kotha feature') + ', via ' + res.provider.name + ')\n' + desc + (use ? '\n👉 Ela vadali: ' + use : '') + '\nIppude pani chestundi, reload avasaram ledu. Nachakapothe `/plugin off ' + name + '`.');
   } catch (e) {
     if (e.name === 'AbortError' && curAbort.signal.aborted && !(e.message || '').startsWith('Timeout')) addSys('⏹ Upgrade aapesam (stop nokkaru).');
-    else if (auto && auto.retry !== false) { setBusy(false); addSys('🔁 Modati try fail (' + String(e.message).slice(0, 90) + ') – malli try chestunna…'); return upgradePlugin(what + '\n(Previous attempt failed: ' + String(e.message).slice(0, 200) + '. Make it simpler.)', Object.assign({}, auto, { retry: false })); }
-    else addSys('❌ Feature add avvaledu: ' + e.message + '\nVere words lo cheppandi leda `/upgrade core ...` try cheyyandi.');
+    else if (((auto && auto.attempt) || 1) < 5) {
+      const n = ((auto && auto.attempt) || 1) + 1;
+      const hint = n >= 4 ? ' Make the SIMPLEST small working version (a /command that does the core job), even if not all parts are possible.' : ' Try a different, simpler approach.';
+      setBusy(false); addSys('🔁 Try ' + (n - 1) + ' fail (' + String(e.message).slice(0, 80) + ') – vere AI / vere vidhanam tho try ' + n + '/5…');
+      await sleep(1500);
+      return upgradePlugin(what.split('\n(Previous')[0] + '\n(Previous attempt failed: ' + String(e.message).slice(0, 200) + '.' + hint + ')', Object.assign({}, auto || {}, { attempt: n }));
+    }
+    else addSys('❌ 5 sarlu vere vere AI lato try chesina add avvaledu: ' + e.message + '\nIdi browser lo kudaradu anukunta (phone control, calls laantivi). Konchem vere ga cheppandi.');
     logHealth('warn', 'plugin upgrade: ' + e.message);
   } finally { setBusy(false); }
 }
