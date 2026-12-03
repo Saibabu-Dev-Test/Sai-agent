@@ -1,7 +1,7 @@
 /* Sai Agent service worker: network-first for app files, offline fallback from cache.
    Cache "sai-lkg" (last-known-good app.js) is NEVER deleted here. */
 const APP_CACHE = 'sai-app-v1';
-const KEEP = [APP_CACHE, 'sai-lkg', 'sai-img'];
+const KEEP = [APP_CACHE, 'sai-lkg', 'sai-img2'];
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'version.json'];
 
 self.addEventListener('install', (e) => {
@@ -38,13 +38,15 @@ self.addEventListener('fetch', (e) => {
   // Generated images: cache-first so old chat images work offline
   if (url.hostname === 'image.pollinations.ai') {
     e.respondWith((async () => {
-      const c = await caches.open('sai-img');
-      const hit = await c.match(req);
+      const c = await caches.open('sai-img2');
+      const hit = await c.match(req.url);
       if (hit) return hit;
       try {
-        const r = await fetch(req);
-        if (r.ok || r.type === 'opaque') {
-          c.put(req, r.clone()).catch(() => {});
+        // cors mode so we can SEE the status: limit/error pictures come with 402/429/503 and must not be cached or shown
+        const r = await fetch(req.url, { mode: 'cors', credentials: 'omit' });
+        if (!r.ok) return new Response('', { status: r.status || 502 });
+        if ((r.headers.get('content-type') || '').startsWith('image/')) {
+          c.put(req.url, r.clone()).catch(() => {});
           // keep the image cache small
           c.keys().then((ks) => { if (ks.length > 60) ks.slice(0, ks.length - 60).forEach((k) => c.delete(k)); });
         }

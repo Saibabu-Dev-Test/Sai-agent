@@ -168,11 +168,11 @@ function md(text) {
 }
 
 /* ================= Tags: [REMEMBER: ] [TODO: | ] [IMAGE: ] ================= */
-const TAG_RE = /\[(REMEMBER|TODO|IMAGE|VIDEO|APP)\s*:\s*([^\]]*)\]/gi;
+const TAG_RE = /\[(REMEMBER|TODO|IMAGE|PHOTO|VIDEO|APP)\s*:\s*([^\]]*)\]/gi;
 function stripThink(t) { return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ''); }
 function visibleText(t) {
   // hide complete tags and a half-written tag at the end while streaming
-  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|I|IM|IMA|IMAG|IMAGE|V|VI|VID|VIDE|VIDEO|A|AP|APP)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
+  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 function imgSize(prompt) {
   const t = String(prompt).toLowerCase();
@@ -218,9 +218,16 @@ async function puterImage(prompt) {
 /* when the free image fails: retry -> HF FLUX (daily) -> Puter (monthly) */
 async function imgFallback(im, prompt, wrap) {
   const tries = [
-    async () => { await new Promise((r) => setTimeout(r, 2500)); return imgUrl(prompt); },
     async () => (S.useHF !== false ? hfImage(prompt) : null),
-    async () => (S.usePuter && S.puterUser ? puterImage(prompt) : null)
+    async () => (S.usePuter && S.puterUser ? puterImage(prompt) : null),
+    async () => {                                   // last: wait for the next free Pollinations slot
+      const wait = Math.max(0, polNext - Date.now());
+      if (wait > 0) { const n = document.createElement('div'); n.className = 'meta'; n.textContent = '⏳ Free image slot kosam ' + Math.ceil(wait / 1000) + 's wait…'; im.parentNode && im.parentNode.after(n); await sleep(wait); n.remove(); }
+      polNext = Date.now() + 46000;
+      const r = await fetch(imgUrl(prompt), { mode: 'cors', credentials: 'omit' });
+      if (!r.ok || !(r.headers.get('content-type') || '').startsWith('image/')) throw new Error('Pollinations ' + r.status);
+      return URL.createObjectURL(await r.blob());
+    }
   ];
   const step = (im.dataset.fb | 0);
   for (let i = step; i < tries.length; i++) {
@@ -246,6 +253,8 @@ function processTags(raw) {
       notes.push('✅ To-do add chesa: ' + (txt || body) + (due ? ' (⏰ ' + fmtTime(due) + ')' : ''));
     } else if (kind === 'IMAGE') {
       images.push(imgUrl(body));
+    } else if (kind === 'PHOTO') {
+      images.push('wiki:' + body);
     } else if (kind === 'VIDEO' || kind === 'APP') {
       jobs.push({ kind, body });
     }
@@ -269,7 +278,8 @@ NOW: ${dt} (local time ${iso}, timezone ${tz || 'Asia/Kolkata'}).
 SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own line):
 - [REMEMBER: short fact] -> when the user tells a lasting personal fact or preference worth remembering (name, likes, family, goals). Do not repeat facts already in memory.
 - [TODO: task text | YYYY-MM-DDTHH:MM] -> when the user asks for a reminder/to-do. Time part is optional; use local time in that ISO format.
-- [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create an image or photo.
+- [PHOTO: exact name in English] -> when the user wants a picture of a REAL existing person, place, building, animal or thing (e.g. "narendra modi image", "taj mahal photo", "chiranjeevi pic"). The app shows the real photo from Wikipedia. Use the full proper name (e.g. Narendra Modi). Do not use IMAGE for real people.
+- [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create/imagine a NEW AI image (art, scenes, ideas, cartoons).
 - [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
 - [APP: full description of the app/website/game to build] -> when the user asks to build an app, website, tool or game. The app writes and previews it.
 WEB: The app searches the internet automatically for news/current questions and adds LIVE WEB RESULTS below. If a question needs current info and there are no live results, do not guess: say you could not confirm and suggest `/web <question>`.
@@ -504,17 +514,48 @@ function bubble(m) {
   d.className = 'msg ' + (m.role === 'user' ? 'user' : m.role === 'sys' ? 'sys' : 'bot');
   if (m.role === 'user') { d.textContent = m.content; (m.thumbs || []).forEach((u) => { const im = document.createElement('img'); im.className = 'gen'; im.src = u; im.alt = 'photo'; d.appendChild(im); }); }
   else d.innerHTML = md(m.content);
-  (m.images || []).forEach((u) => addImg(d, u));
+  (m.images || []).forEach((u) => addImg(d, u, !m.t || now() - m.t < 15 * 60000));
   if (m.role === 'assistant' && m.via) { const mt = document.createElement('div'); mt.className = 'meta'; mt.textContent = m.via; d.appendChild(mt); }
   return d;
 }
-function addImg(d, u) {
+function addImg(d, u, fresh) {
+  if (fresh === undefined) fresh = true;
   const im = document.createElement('img');
-  im.className = 'gen'; im.loading = 'lazy'; im.alt = 'AI image'; im.src = u;
-  const a = document.createElement('a');
+  im.className = 'gen'; im.loading = 'lazy'; im.alt = 'AI image';
+  const a = document.createElement('a'); a.target = '_blank'; a.rel = 'noopener';
+  a.appendChild(im); d.appendChild(a);
+  const gone = (t) => im.replaceWith(Object.assign(document.createElement('div'), { className: 'meta', textContent: t }));
+  if (String(u).startsWith('wiki:')) { im.alt = u.slice(5); wikiPhoto(u.slice(5)).then((r) => { if (!r) return gone('📷 "' + u.slice(5) + '" real photo dorakaledu. AI image kavalante /img ' + u.slice(5)); im.src = r.src; a.href = r.page; const cap = document.createElement('div'); cap.className = 'meta'; cap.textContent = '📷 ' + r.title + ' · Wikipedia/Wikimedia'; a.after(cap); }).catch(() => gone('📷 Photo load avvaledu (offline?)')); return; }
   const pm = /\/prompt\/([^?]+)/.exec(u); const pr = pm ? decodeURIComponent(pm[1]) : '';
-  im.onerror = () => { if (pr && (im.dataset.fb | 0) < 3) imgFallback(im, pr, a); else im.replaceWith(Object.assign(document.createElement('div'), { className: 'meta', textContent: '🖼️ Image load avvaledu – malli /img try cheyyandi.' })); }; a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.appendChild(im);
-  d.appendChild(a);
+  a.href = u;
+  im.onerror = () => { if (pr && fresh && (im.dataset.fb | 0) < 3) imgFallback(im, pr, a); else gone(fresh ? '🖼️ Image load avvaledu – malli /img try cheyyandi.' : '🖼️ Paatha image (expire ayyindi) – kavalante malli /img ' + (pr || '')); };
+  if (/image\.pollinations\.ai/.test(u)) polLoad(im, u, pr, a, fresh); else im.src = u;
+}
+/* Pollinations free = 1 image / ~45s per IP. When limited it sends a "Free limit" picture with an error status,
+   so load with fetch, check the status, and go to the next free option instead of showing that picture. */
+let polNext = 0;
+async function polLoad(im, u, pr, a, fresh) {
+  if (Date.now() < polNext && fresh) { im.dataset.fb = 0; return imgFallback(im, pr, a); }
+  if (fresh) polNext = Date.now() + 46000;
+  try {
+    const r = await fetch(u, { mode: 'cors', credentials: 'omit' });
+    const ct = r.headers.get('content-type') || '';
+    if (r.ok && ct.startsWith('image/')) { im.src = URL.createObjectURL(await r.blob()); return; }
+    const ra = parseInt(r.headers.get('retry-after') || '0', 10); polNext = Date.now() + Math.max(46, ra || 0) * 1000;
+    logHealth('warn', 'Pollinations image limit (' + r.status + ') – backup ki veltunna');
+  } catch (e) { logHealth('warn', 'Pollinations image: ' + e.message); }
+  if (pr && fresh) { im.dataset.fb = 0; imgFallback(im, pr, a); } else im.onerror();
+}
+async function wikiPhoto(name) {
+  const api = 'https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&prop=pageimages|info&inprop=url&piprop=thumbnail&pithumbsize=900';
+  let j = await (await fetch(api + '&titles=' + encodeURIComponent(name))).json();
+  let pg = j.query && Object.values(j.query.pages || {})[0];
+  if (!pg || pg.missing !== undefined || !pg.thumbnail) {
+    j = await (await fetch(api + '&generator=search&gsrlimit=1&gsrsearch=' + encodeURIComponent(name))).json();
+    pg = j.query && Object.values(j.query.pages || {})[0];
+  }
+  if (!pg || !pg.thumbnail) return null;
+  return { src: pg.thumbnail.source, title: pg.title, page: pg.fullurl || ('https://en.wikipedia.org/wiki/' + encodeURIComponent(pg.title)) };
 }
 function scrollDown() { const el = msgsEl(); if (el) el.scrollTop = el.scrollHeight; }
 function renderChat() {
