@@ -1,0 +1,15 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'io.github.saibabudevtest.saiagent'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'io.github.saibabudevtest.saiagent'
+        minSdk 21
+        targetSdk 34
+        versionCode (System.getenv('VCODE') ? System.getenv('VCODE').toInteger() : 1)
+        versionName '1.0.' + (System.getenv('VCODE') ?: '1')
+    }
+    buildTypes { release { minifyEnabled false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0' }
