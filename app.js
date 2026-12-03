@@ -282,7 +282,7 @@ SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own li
 - [PHOTO: exact name in English] -> when the user wants a picture of a REAL existing person, place, building, animal or thing (e.g. "narendra modi image", "taj mahal photo", "chiranjeevi pic"). The app shows the real photo from Wikipedia. Use the full proper name (e.g. Narendra Modi). Do not use IMAGE for real people.
 - [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create/imagine a NEW AI image (art, scenes, ideas, cartoons).
 - [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
-- [UPGRADE: exact change in English] -> when the user asks to add/change/fix a feature, button, setting, command, design or bug IN THIS SAI AGENT APP ITSELF (e.g. "nee lo dark mode add cheyyi", "app lo calculator button pettu", "ee error fix cheyyi"). The app rewrites its own code, tests it, and updates itself automatically. Reply one short line like "Sare, nannu nene upgrade chesukuntunna" plus the tag. Do NOT use it for building a separate app (use APP for that).
+- [UPGRADE: exact change in English] -> when the user asks to add/change/fix a feature, button, setting, command, design or bug IN THIS SAI AGENT APP ITSELF (e.g. "nee lo dark mode add cheyyi", "app lo calculator button pettu", "ee error fix cheyyi"). The app rewrites its own code, tests it, and updates itself automatically. Reply one short line like "Sare, ee feature add chestunna, 1 min" plus the tag. NEVER say it is already done/enabled; the app reports when it is ready. Only one UPGRADE tag per reply. Note: the app is already dark themed; for "dark mode" add a light/dark theme toggle. Do NOT use it for building a separate app (use APP for that).
 - [APP: full description of the app/website/game to build] -> when the user asks to build an app, website, tool or game. The app writes and previews it.
 WEB: The app searches the internet automatically for news/current questions and adds LIVE WEB RESULTS below. If a question needs current info and there are no live results, do not guess: say you could not confirm and suggest \`/web <question>\`.
 For normal coding questions, just answer with markdown code blocks. You CAN see photos the user attaches.
@@ -603,6 +603,7 @@ async function send(textIn) {
     attach = []; renderAttach();
   }
   chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); scrollDown();
+  PLUG.hooks.send.forEach((fn) => { try { fn(text); } catch (_) {} });
   try { await ask(vision); } catch (e) { setBusy(false); statusEl = null; addSys('❌ Reply ivvalekapoya: ' + (e && e.message) + '\n🩹 Auto-solve try chestanu.'); logHealth('error', 'ask: ' + (e && e.message)); try { autoFixError('ask() crashed: ' + (e && e.message)); } catch (_) {} }
 }
 
@@ -658,6 +659,7 @@ async function ask(vision, aopt) {
   const srcMd = sources.length && text ? '\n\n🌐 **Sources:** ' + sources.map((r, i) => '[' + (i + 1) + '. ' + String(r.title).replace(/[\[\]]/g, '').slice(0, 50) + '](' + r.url + ')').join(' · ') : '';
   const am = { role: 'assistant', content: (text || (stopped ? '_(aapesam)_' : '…')) + srcMd + (stopped && text ? '\n\n_(aapesam ⏹)_' : ''), images, t: now(), via: res ? res.provider.name + ' · ' + res.provider.model + webVia : 'stopped' };
   chat.push(am);
+  PLUG.hooks.reply.forEach((fn) => { try { fn(text || ''); } catch (e) { logHealth('warn', 'plugin hook: ' + e.message); } });
   notes.forEach((n) => chat.push({ role: 'sys', content: n, t: now() }));
   saveChat();
   msgsEl().appendChild(bubble(am));
@@ -1095,6 +1097,7 @@ function openApps() {
 
 /* ================= Commands ================= */
 const HELP = `**Commands**
+- \`/plugin list\` – auto ga add chesina features (off/on/del)
 - Just cheppandi: "nee lo X feature add cheyyi" → nannu nene upgrade chesukoni, test chesi, auto ga update avtanu (Settings lo GitHub token + Gemini key kavali)
 - \`/web <question>\` – internet lo live ga vetiki cheptundi (news, results, prices). Auto ga kuda chestundi
 - \`/news <topic>\` – latest news (topic lekapothe AP/India top news)
@@ -1121,8 +1124,9 @@ async function command(text) {
   const sp = text.indexOf(' ');
   const cmd = (sp > -1 ? text.slice(0, sp) : text).toLowerCase();
   const arg = sp > -1 ? text.slice(sp + 1).trim() : '';
+  if (PLUG.cmds[cmd]) { try { await PLUG.cmds[cmd].fn(arg); } catch (e) { addSys('❌ ' + cmd + ' error: ' + e.message); logHealth('error', 'plugin cmd ' + cmd + ': ' + e.message); } return true; }
   switch (cmd) {
-    case '/help': addSys(HELP); return true;
+    case '/help': addSys(HELP + (Object.keys(PLUG.cmds).length ? '\n\n**🧩 Added features**\n' + Object.keys(PLUG.cmds).map((c) => '- `' + c + '` – ' + PLUG.cmds[c].desc).join('\n') : '')); return true;
     case '/clear': if (confirm('Chat motham clear cheyyala?')) { chat = []; saveChat(); renderChat(); } return true;
     case '/export': exportData(); return true;
     case '/health': openHealth(); return true;
@@ -1142,6 +1146,7 @@ async function command(text) {
     case '/videos': { const mm = arg.match(/^(\d+)\s+(.+)/); if (!mm) { addSys('Usage: `/videos 3 Godavari boat journey`'); return true; } const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); await makeVideosMany(+mm[1], mm[2]); return true; }
     case '/slideshow': if (!arg) { addSys('Usage: `/slideshow Hyderabad trip memories`'); return true; } await makeSlideshow(arg); return true;
     case '/upgrade': await upgrade(arg); return true;
+    case '/plugin': case '/plugins': case '/features': await pluginCmd(arg); return true;
     case '/rollback': await rollback(); return true;
     default: return false; // unknown -> send to AI as normal text
   }
@@ -1516,6 +1521,120 @@ function diffHtml(hunks) {
 }
 
 
+/* ================= Plugins: safe self-upgrade =================
+   New features are small files in plugins/ (listed in plugins.json). The core app.js is never touched,
+   so a bad feature can never break the app: it is caught, switched off and fixed. */
+const PLUG = { cmds: {}, hooks: { reply: [], send: [] }, loaded: {}, list: [] };
+function plugApi(name) {
+  const ns = 'sai_p_' + name + '_';
+  return {
+    name, version: () => (store.get('sai_ver', '') || ''),
+    addCommand: (c, desc, fn) => { c = '/' + String(c).replace(/^\//, '').toLowerCase(); PLUG.cmds[c] = { fn, desc: desc || '', plugin: name }; },
+    addCSS: (css) => { const st = document.createElement('style'); st.dataset.plugin = name; st.textContent = css; document.head.appendChild(st); return st; },
+    addHeaderButton: (icon, title, fn) => { const b = document.createElement('button'); b.className = 'ib'; b.title = title || ''; b.textContent = icon; b.dataset.plugin = name; b.onclick = fn; const h = document.querySelector('header'); const set = h && h.querySelector('#btnSet, [title*="Settings"], .ib:last-child'); if (h) h.insertBefore(b, set || null); return b; },
+    say: (t) => addSys(String(t)), toast: (t) => toast(String(t)),
+    ask: async (prompt, system) => { const r = await callLLM([{ role: 'system', content: system || 'You are a helpful assistant. Reply in simple Tenglish.' }, { role: 'user', content: String(prompt) }], null, null, { timeoutMs: 60000 }); return stripThink(r.text); },
+    get: (k, d) => store.get(ns + k, d), set: (k, v) => store.set(ns + k, v),
+    onReply: (fn) => PLUG.hooks.reply.push(fn), onSend: (fn) => PLUG.hooks.send.push(fn),
+    sheet: (title, html, onMount) => openSheet(head(esc(title)) + html, onMount),
+    md: (t) => md(t), esc: (t) => esc(t), $: (q) => document.querySelector(q), $$: (q) => Array.from(document.querySelectorAll(q)),
+    image: (prompt) => imgUrl(prompt), settings: () => Object.assign({}, S, { ghToken: undefined, groqKey: undefined, geminiKey: undefined })
+  };
+}
+const PLUG_DOC = `Plugin API (object SA is passed in; plain browser JS, no imports, no libraries):
+SA.addCommand(name, desc, async (argText) => {...})  // chat command like /name
+SA.addCSS(cssText)                                    // add styles (theme vars: --bg --bg2 --fg --mut --bd --acc)
+SA.addHeaderButton(emoji, title, onClick)             // small button in top bar
+SA.say(markdownText)  SA.toast(text)                  // show message in chat / small popup
+SA.ask(prompt, systemOptional) -> Promise<string>      // ask the AI (free chain)
+SA.get(key, default)  SA.set(key, value)              // save data on phone (per plugin)
+SA.onReply(fn(text))  SA.onSend(fn(text))             // hooks after AI reply / when user sends
+SA.sheet(title, html, onMount(panelEl))               // open a bottom sheet with your html
+SA.image(prompt) -> image url  SA.md(text) SA.esc(text) SA.$(css) SA.$$(css) SA.settings()
+Use fetch() for free no-key public APIs (CORS-enabled). Never ask for or store passwords.`;
+function runPlugin(p, code) {
+  const fn = new Function('SA', '"use strict";\n' + code + '\n//# sourceURL=plugin-' + p.name + '.js');
+  fn(plugApi(p.name));
+  PLUG.loaded[p.name] = true;
+}
+async function loadPlugins() {
+  if (/preview=1/.test(location.search)) return;
+  let list = [];
+  try { list = await (await fetch('plugins.json?t=' + now(), { cache: 'no-store' })).json(); } catch (_) { return; }
+  if (!Array.isArray(list)) return;
+  // just-made features show at once even before GitHub Pages finishes deploying (~1 min)
+  const pc = store.get('sai_plugcache', {});
+  Object.keys(pc).forEach((n) => { const e = list.find((p) => p.name === n); if ((!e && now() - pc[n].t < 900000) || (e && e.ver !== pc[n].ver && now() - pc[n].t < 900000)) { if (e) list.splice(list.indexOf(e), 1); list.push({ name: n, file: n + '.js', desc: pc[n].desc, use: pc[n].use, ver: pc[n].ver, on: true, _code: pc[n].code }); } });
+  PLUG.list = list; const bad = store.get('sai_plugin_bad', {});
+  for (const p of list) {
+    if (!p || p.on === false || bad[p.name + '@' + p.ver]) continue;
+    try { const code = p._code || await (await fetch('plugins/' + p.file + '?v=' + encodeURIComponent(p.ver || ''), { cache: 'no-store' })).text(); runPlugin(p, code); }
+    catch (e) { bad[p.name + '@' + p.ver] = 1; store.set('sai_plugin_bad', bad); logHealth('error', 'plugin ' + p.name + ': ' + e.message); addSys('⚠️ Feature "' + p.name + '" lo error – off chesa. ' + (S.autoFix !== false && ghReady() ? 'Nene fix chestunna…' : '')); if (S.autoFix !== false && ghReady()) setTimeout(() => upgrade('Fix plugin ' + p.name + ' error: ' + e.message, { retry: true, fixPlugin: p.name }), 3000); }
+  }
+}
+function slugify(t) { return String(t || 'feature').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'feature'; }
+async function upgradePlugin(what, auto) {
+  addSys('🛠️ Kotha feature: "' + what.split('\n')[0] + '" – tayaru chestunna…');
+  setBusy(true); curAbort = new AbortController();
+  try {
+    let list = []; let listSha;
+    try { const f = await ghGetFile('plugins.json'); list = JSON.parse(f.text || '[]'); listSha = f.sha; } catch (e) { if (!/404/.test(e.message)) throw e; }
+    // updating an existing plugin?
+    let target = (auto && auto.fixPlugin) ? list.find((p) => p.name === auto.fixPlugin) : null;
+    if (!target) { const low = what.toLowerCase(); target = list.find((p) => low.indexOf(p.name.replace(/-/g, ' ')) > -1 || low.indexOf(p.name) > -1) || null; }
+    let oldCode = '', oldSha;
+    if (target) { try { const f = await ghGetFile('plugins/' + target.file); oldCode = f.text; oldSha = f.sha; } catch (_) {} }
+    const existing = list.map((p) => '- ' + p.name + ': ' + (p.desc || '')).join('\n') || '(none)';
+    const sys = 'You write ONE small plugin for "Sai Agent", a mobile chat PWA (dark UI, Telugu-English users). ' + PLUG_DOC +
+      '\nRules: the code runs once at app start with SA in scope; register commands/buttons/css/hooks; wrap async work in try/catch and show friendly Tenglish errors with SA.say; keep it under 250 lines; must work on Android Chrome; no external scripts; no top-level await; no import/export. ' +
+      'Output EXACTLY this format and nothing else:\nNAME: short-kebab-name\nDESC: one line what it does (Tenglish)\nUSE: one line how the user uses it (Tenglish, e.g. "/calc 5*8" or "top lo 🌙 button")\n```js\n<plugin code>\n```';
+    const user = 'USER WANTS: ' + what + '\n\nExisting plugins:\n' + existing + (oldCode ? '\n\nUPDATE this plugin (' + target.name + '), current code:\n```js\n' + oldCode + '\n```' : '');
+    const res = await callLLM([{ role: 'system', content: sys }, { role: 'user', content: user }], null, curAbort.signal, { timeoutMs: 90000, temperature: 0.2, maxTokens: 6000 });
+    const out = stripThink(res.text);
+    const code = (out.match(/```(?:js|javascript)?\s*\n([\s\S]*?)```/) || [])[1];
+    if (!code || code.length < 30) throw new Error('AI code ivvaledu');
+    const name = target ? target.name : slugify((out.match(/NAME:\s*(.+)/) || [])[1] || what);
+    const desc = ((out.match(/DESC:\s*(.+)/) || [])[1] || what).trim().slice(0, 140);
+    const use = ((out.match(/USE:\s*(.+)/) || [])[1] || '').trim().slice(0, 140);
+    try { new Function('SA', code); } catch (e) { throw new Error('Code lo syntax error: ' + e.message); }
+    // live test right here, before saving: if it throws, nothing is saved
+    const before = { cmds: Object.assign({}, PLUG.cmds), r: PLUG.hooks.reply.length, s: PLUG.hooks.send.length };
+    document.querySelectorAll('[data-plugin="' + name + '"]').forEach((el) => el.remove());
+    Object.keys(PLUG.cmds).forEach((c) => { if (PLUG.cmds[c].plugin === name) delete PLUG.cmds[c]; });
+    try { runPlugin({ name }, code); } catch (e) { PLUG.cmds = before.cmds; document.querySelectorAll('[data-plugin="' + name + '"]').forEach((el) => el.remove()); throw new Error('Test lo error: ' + e.message); }
+    const file = name + '.js'; const ver = String(now());
+    const msg = 'Sai Agent auto-upgrade: ' + (target ? 'update ' : 'add ') + name;
+    await ghPutFile('plugins/' + file, code, oldSha, msg);
+    { const pc = store.get('sai_plugcache', {}); pc[name] = { code, ver, desc, use, t: now() }; store.set('sai_plugcache', pc); }
+    const entry = { name, file, desc, use, ver, on: true, t: new Date().toISOString() };
+    const i = list.findIndex((p) => p.name === name); if (i > -1) list[i] = entry; else list.push(entry);
+    await ghPutFile('plugins.json', JSON.stringify(list, null, 2) + '\n', listSha, msg + ' (list)');
+    const bad = store.get('sai_plugin_bad', {}); Object.keys(bad).forEach((k) => { if (k.indexOf(name + '@') === 0) delete bad[k]; }); store.set('sai_plugin_bad', bad);
+    upgrades.push({ t: now(), msg, plugin: name, version: ver }); store.set(K.upg, upgrades.slice(-20));
+    addSys('🎉 **Ready: ' + name + '** (' + (target ? 'update' : 'kotha feature') + ', via ' + res.provider.name + ')\n' + desc + (use ? '\n👉 Ela vadali: ' + use : '') + '\nIppude pani chestundi, reload avasaram ledu. Nachakapothe `/plugin off ' + name + '`.');
+  } catch (e) {
+    if (e.name === 'AbortError' && curAbort.signal.aborted && !(e.message || '').startsWith('Timeout')) addSys('⏹ Upgrade aapesam (stop nokkaru).');
+    else if (auto && auto.retry !== false) { setBusy(false); addSys('🔁 Modati try fail (' + String(e.message).slice(0, 90) + ') – malli try chestunna…'); return upgradePlugin(what + '\n(Previous attempt failed: ' + String(e.message).slice(0, 200) + '. Make it simpler.)', Object.assign({}, auto, { retry: false })); }
+    else addSys('❌ Feature add avvaledu: ' + e.message + '\nVere words lo cheppandi leda `/upgrade core ...` try cheyyandi.');
+    logHealth('warn', 'plugin upgrade: ' + e.message);
+  } finally { setBusy(false); }
+}
+async function pluginCmd(arg) {
+  const [sub, name] = arg.split(/\s+/);
+  if (!sub || sub === 'list') {
+    const list = PLUG.list.length ? PLUG.list : await fetch('plugins.json?t=' + now()).then((r) => r.json()).catch(() => []);
+    addSys(list.length ? '🧩 **Features (' + list.length + ')**\n' + list.map((p) => (p.on === false ? '⏸️ ' : '✅ ') + '**' + p.name + '** – ' + (p.desc || '') + (p.use ? ' (' + p.use + ')' : '')).join('\n') + '\n\n`/plugin off name` · `/plugin on name` · `/plugin del name`' : 'Inka extra features levu. Cheppandi: "nee lo calculator add cheyyi".');
+    return;
+  }
+  if (!ghReady()) { addSys('Settings lo GitHub token pettandi.'); return; }
+  const f = await ghGetFile('plugins.json'); const list = JSON.parse(f.text || '[]'); const p = list.find((x) => x.name === name);
+  if (!p) { addSys('"' + (name || '') + '" ane feature ledu. `/plugin list` chudandi.'); return; }
+  if (sub === 'del') { const pf = await ghGetFile('plugins/' + p.file).catch(() => null); if (pf) await gh('/contents/plugins/' + p.file, { method: 'DELETE', body: { message: 'remove plugin ' + name, sha: pf.sha, branch: S.ghBranch || 'main' } }); list.splice(list.indexOf(p), 1); }
+  else p.on = sub !== 'off';
+  await ghPutFile('plugins.json', JSON.stringify(list, null, 2) + '\n', f.sha, 'plugin ' + sub + ' ' + name);
+  addSys('✅ ' + name + ' ' + (sub === 'del' ? 'delete chesa' : sub === 'off' ? 'off chesa' : 'on chesa') + '. App reload aithe apply avtundi.');
+}
+
 /* ================= Auto upgrade / auto solve ================= */
 // Tests the new code in a hidden copy of the app; applies only if it boots. Then the app reloads itself with the change.
 function bootTest(src) {
@@ -1561,11 +1680,13 @@ function autoFixError(msg) {
   const seen = store.get('sai_autofix_seen', {}); const key = msg.slice(0, 120);
   if (seen[key] && now() - seen[key] < 86400000) return;
   seen[key] = now(); store.set('sai_autofix_seen', seen);
-  setTimeout(() => { if (!busy) { addSys('🩹 Auto-solve: error dorikindi → "' + key + '". Nene fix chestunna…'); upgrade('Fix this runtime error in app.js without removing features: ' + msg, { retry: true }); } }, 4000);
+  setTimeout(() => { if (!busy) { addSys('🩹 Auto-solve: error dorikindi → "' + key + '". Nene fix chestunna…'); upgrade('Fix this runtime error in app.js without removing features: ' + msg, { retry: true, core: true }); } }, 4000);
 }
 
 let pending = null; // {newSrc, appSha, verSha, newVer, msg, kind}
 async function upgrade(what, auto) {
+  if (what && !/^core\b/i.test(what) && !(auto && auto.core) && ghReady() && !busy) return upgradePlugin(what, auto);
+  if (what) what = what.replace(/^core\s*/i, '');
   if (!ghReady()) { addSys('🛠️ /upgrade kosam Settings lo **GitHub token, owner, repo** pettandi. (Token ki only sai-agent repo access ivvandi.)'); return; }
   if (!what) { addSys('Usage: `/upgrade header lo clock chupinchu`'); return; }
   if (busy) return;
@@ -1748,6 +1869,7 @@ function init() {
   // boot OK -> reset watchdog counter
   if (!PREVIEW && !LKG_MODE) localStorage.setItem('sai_boot_fails', '0');
   window.__SAI_BOOTED = true;
+  setTimeout(() => { loadPlugins().catch((e) => logHealth('warn', 'plugins: ' + e.message)); }, 300);
   if (!/preview=1/.test(location.search)) setTimeout(showAfterUpgrade, 800);
 }
 
