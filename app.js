@@ -19,11 +19,11 @@ const K = {
 const DEFAULT_SETTINGS = {
   groqKey: '', geminiKey: '', orKey: '',
   groqModels: 'openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite',
   orModel: 'openrouter/free',
   usePollinations: true,
   theme: 'dark', voiceLang: 'te-IN', tts: false,
-  ghToken: '', ghOwner: '', ghRepo: 'sai-agent', ghBranch: 'main',
+  ghToken: '', ghOwner: 'Saibabu-Dev-Test', ghRepo: 'Sai-agent', ghBranch: 'main',
   setupDone: false
 };
 const store = {
@@ -65,6 +65,10 @@ try { healthLog = JSON.parse(localStorage.getItem(K.health) || '[]'); if (!Array
 
 /* ================= State ================= */
 let S = Object.assign({}, DEFAULT_SETTINGS, store.get(K.settings, {}));
+// migrate: gemini-2.5-* retired on 2026-12-01
+if (!S.geminiModel || /gemini-2\.5/.test(S.geminiModel)) S.geminiModel = DEFAULT_SETTINGS.geminiModel;
+if (!S.ghOwner) S.ghOwner = DEFAULT_SETTINGS.ghOwner;
+if (!S.ghRepo || S.ghRepo === 'sai-agent') S.ghRepo = DEFAULT_SETTINGS.ghRepo;
 let chat = store.get(K.chat, []);
 let memory = store.get(K.mem, []);
 let todos = store.get(K.todos, []);
@@ -82,7 +86,7 @@ function validateState() {
 }
 validateState();
 const saveSettings = () => store.set(K.settings, S);
-const saveChat = () => { if (chat.length > 200) chat = chat.slice(-200); store.set(K.chat, chat); };
+const saveChat = () => { if (chat.length > 200) chat = chat.slice(-200); store.set(K.chat, chat.map((m) => { if (!m._full) return m; const c = Object.assign({}, m); delete c._full; return c; })); };
 const saveMem = () => store.set(K.mem, memory);
 const saveTodos = () => store.set(K.todos, todos);
 const saveProv = () => store.set(K.prov, provStats);
@@ -143,7 +147,7 @@ function md(text) {
       const nl = part.indexOf('\n');
       const lang = nl > -1 ? part.slice(0, nl).trim() : '';
       const code = nl > -1 ? part.slice(nl + 1) : part;
-      out.push('<div class="cb"><button class="cp">Copy</button><pre><code data-lang="' + esc(lang) + '">' + esc(code.replace(/\n$/, '')) + '</code></pre></div>');
+      out.push('<div class="cb"><button class="cp">Copy</button>' + (/^html?$/i.test(lang) ? '<button class="cp run" style="right:62px">▶ Run</button>' : '') + '<pre><code data-lang="' + esc(lang) + '">' + esc(code.replace(/\n$/, '')) + '</code></pre></div>');
       return;
     }
     const lines = part.split('\n');
@@ -164,18 +168,18 @@ function md(text) {
 }
 
 /* ================= Tags: [REMEMBER: ] [TODO: | ] [IMAGE: ] ================= */
-const TAG_RE = /\[(REMEMBER|TODO|IMAGE)\s*:\s*([^\]]*)\]/gi;
+const TAG_RE = /\[(REMEMBER|TODO|IMAGE|VIDEO|APP)\s*:\s*([^\]]*)\]/gi;
 function stripThink(t) { return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ''); }
 function visibleText(t) {
   // hide complete tags and a half-written tag at the end while streaming
-  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|I|IM|IMA|IMAG|IMAGE)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
+  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|I|IM|IMA|IMAG|IMAGE|V|VI|VID|VIDE|VIDEO|A|AP|APP)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 function imgUrl(prompt) {
   const seed = Math.floor(Math.random() * 1e9);
   return 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt.trim().slice(0, 600)) + '?width=768&height=768&nologo=true&seed=' + seed;
 }
 function processTags(raw) {
-  const images = [], notes = [];
+  const images = [], notes = [], jobs = [];
   let m; TAG_RE.lastIndex = 0;
   const text = stripThink(raw);
   while ((m = TAG_RE.exec(text))) {
@@ -191,10 +195,12 @@ function processTags(raw) {
       notes.push('✅ To-do add chesa: ' + (txt || body) + (due ? ' (⏰ ' + fmtTime(due) + ')' : ''));
     } else if (kind === 'IMAGE') {
       images.push(imgUrl(body));
+    } else if (kind === 'VIDEO' || kind === 'APP') {
+      jobs.push({ kind, body });
     }
   }
   if (notes.length) { saveMem(); saveTodos(); }
-  return { text: visibleText(raw), images, notes };
+  return { text: visibleText(raw), images, notes, jobs };
 }
 
 /* ================= System prompt ================= */
@@ -213,6 +219,9 @@ SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own li
 - [REMEMBER: short fact] -> when the user tells a lasting personal fact or preference worth remembering (name, likes, family, goals). Do not repeat facts already in memory.
 - [TODO: task text | YYYY-MM-DDTHH:MM] -> when the user asks for a reminder/to-do. Time part is optional; use local time in that ISO format.
 - [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create an image or photo.
+- [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
+- [APP: full description of the app/website/game to build] -> when the user asks to build an app, website, tool or game. The app writes and previews it.
+For normal coding questions, just answer with markdown code blocks. You CAN see photos the user attaches.
 Never explain the tags. Do not invent facts; if unsure, say so.
 
 MEMORY (facts about the user):
@@ -229,9 +238,9 @@ function providers() {
   const list = [];
   const gm = String(S.groqModels || '').split(',').map((x) => x.trim()).filter(Boolean);
   if (S.groqKey) gm.forEach((m) => list.push({ id: 'groq', name: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: S.groqKey, model: m, stream: true }));
-  if (S.geminiKey) list.push({ id: 'gemini', name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: S.geminiKey, model: (S.geminiModel || 'gemini-2.5-flash').trim(), stream: true });
+  if (S.geminiKey) String(S.geminiModel || DEFAULT_SETTINGS.geminiModel).split(',').map((x) => x.trim()).filter(Boolean).forEach((m) => list.push({ id: 'gemini', name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: S.geminiKey, model: m, stream: true, vision: true }));
   if (S.orKey) list.push({ id: 'openrouter', name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: S.orKey, model: (S.orModel || 'openrouter/free').trim(), stream: true, extraHeaders: { 'X-Title': 'Sai Agent' } });
-  if (S.usePollinations !== false) list.push({ id: 'pollinations', name: 'Pollinations (no key)', url: 'https://text.pollinations.ai/openai', key: '', model: 'openai', stream: false });
+  if (S.usePollinations !== false) list.push({ id: 'pollinations', name: 'Pollinations (no key)', url: 'https://text.pollinations.ai/openai', key: '', model: 'openai', stream: false, vision: true });
   return list;
 }
 const statKey = (p) => p.id + '|' + p.model;
@@ -325,6 +334,7 @@ async function callLLM(messages, onToken, signal, opts) {
   opts = opts || {};
   let chain = providers();
   if (opts.prefer) chain = chain.slice().sort((a, b) => (b.id === opts.prefer) - (a.id === opts.prefer));
+  if (opts.vision) { chain = chain.filter((p) => p.vision); if (!chain.length) throw new Error('Photo chudadaniki Gemini key kavali (free: aistudio.google.com/apikey) leda Pollinations on cheyyandi.'); }
   if (!chain.length) throw new Error('Provider levu. Settings lo key pettandi leda Pollinations on cheyyandi.');
   let live = chain.filter((p) => !providerDown(p));
   if (!live.length) { live = chain; logHealth('warn', 'Anni providers down ga unnayi – malli try chestunna'); }
@@ -365,7 +375,7 @@ const msgsEl = () => $('#msgs');
 function bubble(m) {
   const d = document.createElement('div');
   d.className = 'msg ' + (m.role === 'user' ? 'user' : m.role === 'sys' ? 'sys' : 'bot');
-  if (m.role === 'user') d.textContent = m.content;
+  if (m.role === 'user') { d.textContent = m.content; (m.thumbs || []).forEach((u) => { const im = document.createElement('img'); im.className = 'gen'; im.src = u; im.alt = 'photo'; d.appendChild(im); }); }
   else d.innerHTML = md(m.content);
   (m.images || []).forEach((u) => addImg(d, u));
   if (m.role === 'assistant' && m.via) { const mt = document.createElement('div'); mt.className = 'meta'; mt.textContent = m.via; d.appendChild(mt); }
@@ -401,17 +411,27 @@ function setBusy(b) { busy = b; document.body.classList.toggle('busy', b); }
 async function send(textIn) {
   const inp = $('#inp');
   const text = (textIn != null ? textIn : inp.value).trim();
-  if (!text || busy) return;
+  if ((!text && !attach.length) || busy) return;
   if (textIn == null) { inp.value = ''; autoGrow(); }
   if (!chat.length) msgsEl().innerHTML = ''; // remove welcome card
-  if (text.startsWith('/')) { const handled = await command(text); if (handled) return; }
-  const um = { role: 'user', content: text, t: now() };
+  if (text.startsWith('/') && !attach.length) { const handled = await command(text); if (handled) return; }
+  const um = { role: 'user', content: text || '(photo)', t: now() };
+  let vision = false;
+  if (attach.length) {
+    const imgs = attach.filter((a) => a.type === 'img'), files = attach.filter((a) => a.type === 'file');
+    if (files.length) um.content += '\n\n' + files.map((f) => 'File: ' + f.name + '\n```\n' + f.text + '\n```').join('\n\n');
+    if (imgs.length) { um.thumbs = imgs.map((a) => a.thumb); um._full = imgs.map((a) => a.full); vision = true; }
+    attach = []; renderAttach();
+  }
   chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); scrollDown();
-  await ask();
+  await ask(vision);
 }
 
-async function ask() {
-  const hist = chat.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-16).map((m) => ({ role: m.role, content: m.content }));
+async function ask(vision) {
+  const hist = chat.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-16).map((m) => {
+    if (m._full && m._full.length) return { role: m.role, content: [{ type: 'text', text: m.content }].concat(m._full.map((u) => ({ type: 'image_url', image_url: { url: u } }))) };
+    return { role: m.role, content: m.content + (m.thumbs ? ' [photo pampanu]' : '') };
+  });
   const messages = [{ role: 'system', content: systemPrompt() }].concat(hist);
   const d = document.createElement('div'); d.className = 'msg bot cursor';
   const body = document.createElement('div'); d.appendChild(body);
@@ -427,7 +447,7 @@ async function ask() {
   };
   let res = null, stopped = false, partial = '';
   try {
-    res = await callLLM(messages, onToken, curAbort.signal);
+    res = await callLLM(messages, onToken, curAbort.signal, vision ? { vision: true, timeoutMs: 60000 } : undefined);
   } catch (e) {
     if (e.name === 'AbortError') { stopped = true; partial = e.partial || latest; }
     else { d.remove(); setBusy(false); statusEl = null; addSys('❌ ' + e.message + '\n\nHealth 🩺 chudandi leda Settings lo keys check cheyyandi.'); return; }
@@ -435,7 +455,7 @@ async function ask() {
   if (raf) cancelAnimationFrame(raf);
   d.remove(); statusEl = null;
   const raw = res ? res.text : partial;
-  const { text, images, notes } = processTags(raw || '');
+  const { text, images, notes, jobs } = processTags(raw || '');
   const am = { role: 'assistant', content: (text || (stopped ? '_(aapesam)_' : '…')) + (stopped && text ? '\n\n_(aapesam ⏹)_' : ''), images, t: now(), via: res ? res.provider.name + ' · ' + res.provider.model : 'stopped' };
   chat.push(am);
   notes.forEach((n) => chat.push({ role: 'sys', content: n, t: now() }));
@@ -446,11 +466,230 @@ async function ask() {
   setBusy(false);
   if (notes.length) { renderTodoBadge(); }
   if (S.tts && text && !stopped) speak(text);
+  for (const j of (jobs || [])) { if (j.kind === 'VIDEO') await makeVideo(j.body); else await buildApp(j.body); }
+}
+
+/* ================= Attachments (📎 photo / code file) ================= */
+let attach = [];
+function setupAttach() {
+  if (!document.getElementById('saiExtraCss')) {
+    const st = document.createElement('style'); st.id = 'saiExtraCss';
+    st.textContent = '#attBar{display:none;gap:6px;padding:6px 8px 0;background:var(--bg2);overflow-x:auto}#attBar.show{display:flex}' +
+      '.att{position:relative;flex:none}.att img{height:56px;border-radius:8px;display:block}.att .fn{font-size:12px;padding:8px;border:1px solid var(--bd);border-radius:8px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '.att b{position:absolute;top:-6px;right:-6px;background:var(--bad);color:#fff;border-radius:50%;width:20px;height:20px;font-size:12px;line-height:20px;text-align:center;cursor:pointer}' +
+      '.appf{width:100%;height:60dvh;border:1px solid var(--bd);border-radius:8px;background:#fff}.vid{width:100%;max-height:60dvh;border-radius:10px;background:#000;margin-top:6px}';
+    document.head.appendChild(st);
+  }
+  const comp = $('#composer'); if (!comp || $('#att')) return;
+  const b = document.createElement('button'); b.className = 'rb'; b.id = 'att'; b.title = 'Photo / file'; b.textContent = '📎';
+  const fi = document.createElement('input'); fi.type = 'file'; fi.multiple = true; fi.style.display = 'none';
+  fi.accept = 'image/*,.txt,.md,.js,.ts,.py,.html,.css,.json,.java,.kt,.c,.cpp,.dart,.xml,.csv,.sql,.sh';
+  b.onclick = () => fi.click();
+  fi.onchange = async () => { for (const f of Array.from(fi.files || [])) await addAttachment(f); fi.value = ''; };
+  comp.insertBefore(b, comp.firstChild); comp.appendChild(fi);
+  const bar = document.createElement('div'); bar.id = 'attBar'; comp.parentNode.insertBefore(bar, comp);
+}
+function resizeImg(file, max, q) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(file); const im = new Image();
+    im.onload = () => { const sc = Math.min(1, max / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', q)); };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Photo open avvaledu')); };
+    im.src = u;
+  });
+}
+async function addAttachment(f) {
+  try {
+    if (attach.length >= 4) { toast('Max 4 attachments'); return; }
+    if (/^image\//.test(f.type)) {
+      attach.push({ type: 'img', name: f.name, full: await resizeImg(f, 1024, 0.82), thumb: await resizeImg(f, 220, 0.6) });
+    } else {
+      if (f.size > 120000) { toast('File chala pedda (max 120 KB)'); return; }
+      attach.push({ type: 'file', name: f.name, text: await f.text() });
+    }
+    renderAttach();
+  } catch (e) { toast('❌ ' + e.message); }
+}
+function renderAttach() {
+  const bar = $('#attBar'); if (!bar) return;
+  bar.innerHTML = attach.map((a, i) => '<div class="att">' + (a.type === 'img' ? '<img src="' + a.thumb + '">' : '<div class="fn">📄 ' + esc(a.name) + '</div>') + '<b data-i="' + i + '">✕</b></div>').join('');
+  bar.classList.toggle('show', attach.length > 0);
+  bar.querySelectorAll('b').forEach((x) => (x.onclick = () => { attach.splice(+x.dataset.i, 1); renderAttach(); }));
+}
+
+/* ================= /video : AI images -> slideshow video (canvas + MediaRecorder, 100% free) ================= */
+function loadImage(url) {
+  return new Promise((res, rej) => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    const t = setTimeout(() => rej(new Error('image timeout')), 90000);
+    im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); rej(new Error('image load fail')); };
+    im.src = url;
+  });
+}
+function wrapLines(ctx, text, maxW) {
+  const words = String(text).split(/\s+/); const lines = []; let line = '';
+  words.forEach((w) => { const t = line ? line + ' ' + w : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; });
+  if (line) lines.push(line); return lines.slice(0, 3);
+}
+async function makeVideo(idea) {
+  if (busy) { toast('Konchem wait – inka pani avthondi'); return; }
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { addSys('❌ Ee browser lo video recording support ledu. Chrome lo open cheyyandi.'); return; }
+  setBusy(true); curAbort = new AbortController();
+  const card = document.createElement('div'); card.className = 'msg bot'; card.innerHTML = '<b>🎬 Video: ' + esc(idea) + '</b>';
+  statusEl = document.createElement('div'); statusEl.className = 'meta'; card.appendChild(statusEl);
+  msgsEl().appendChild(card); scrollDown();
+  try {
+    setStatus('✍️ Scenes raastunna…');
+    let scenes = null;
+    try {
+      const r = await callLLM([{ role: 'system', content: 'You plan short vertical videos. Reply ONLY with JSON: {"title":"...","scenes":[{"prompt":"detailed English image prompt, cinematic, vertical","caption":"short caption in the user\'s language/style (Tenglish ok), max 8 words"}]} with 5 or 6 scenes that tell the story in order. Same characters/style across scenes.' }, { role: 'user', content: idea }], null, curAbort.signal, { temperature: 0.8 });
+      const j = JSON.parse((r.text.match(/\{[\s\S]*\}/) || ['{}'])[0]);
+      scenes = (j.scenes || []).filter((x) => x && x.prompt).slice(0, 6);
+    } catch (e) { if (e.name === 'AbortError') throw e; }
+    if (!scenes || scenes.length < 2) scenes = [1, 2, 3, 4].map((i) => ({ prompt: idea + ', cinematic scene ' + i + ' of 4, vertical', caption: '' }));
+    const W = 720, H = 1280, seed = Math.floor(Math.random() * 1e6);
+    const imgs = [];
+    for (let i = 0; i < scenes.length; i++) {
+      setStatus('🎨 Image ' + (i + 1) + '/' + scenes.length + ' create avthondi…');
+      const u = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(scenes[i].prompt.slice(0, 500)) + '?width=' + W + '&height=' + H + '&nologo=true&seed=' + (seed + i);
+      try { imgs.push({ im: await loadImage(u), cap: scenes[i].caption || '' }); } catch (e) { logHealth('warn', 'Video image ' + (i + 1) + ' fail: ' + e.message); }
+      if (curAbort.signal.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
+    }
+    if (imgs.length < 2) throw new Error('Images load avvaledu (internet slow?). Malli try cheyyandi.');
+    setStatus('🎞️ Video render avthondi… (screen open lo unchandi)');
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d');
+    const stream = c.captureStream(30);
+    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 3000000 } : undefined);
+    const chunks = []; rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    const done = new Promise((r) => (rec.onstop = r));
+    const PER = 3200, FADE = 600, total = imgs.length * PER;
+    const draw = (t) => {
+      const i = Math.min(imgs.length - 1, Math.floor(t / PER)), lt = t - i * PER;
+      const paint = (k, local, alpha) => {
+        const { im, cap } = imgs[k]; const z = 1.0 + 0.12 * (local / PER), dir = k % 2 ? -1 : 1;
+        const sw = W * z, sh = H * z; ctx.globalAlpha = alpha;
+        ctx.drawImage(im, (W - sw) / 2 + dir * 20 * (local / PER), (H - sh) / 2, sw, sh);
+        if (cap) {
+          ctx.font = 'bold 44px sans-serif'; ctx.textAlign = 'center';
+          const ls = wrapLines(ctx, cap, W - 80); const y0 = H - 140 - (ls.length - 1) * 54;
+          ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0, y0 - 60, W, ls.length * 54 + 50);
+          ctx.fillStyle = '#fff'; ls.forEach((l, n) => ctx.fillText(l, W / 2, y0 + n * 54));
+        }
+        ctx.globalAlpha = 1;
+      };
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      paint(i, lt, 1);
+      if (lt > PER - FADE && i + 1 < imgs.length) paint(i + 1, lt - PER, (lt - (PER - FADE)) / FADE);
+    };
+    draw(0); rec.start(250);
+    const t0 = performance.now();
+    await new Promise((resolve) => {
+      const tick = () => { const t = performance.now() - t0; if (t >= total || curAbort.signal.aborted) return resolve(); draw(t); setStatus('🎞️ Render ' + Math.round((t / total) * 100) + '%'); requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+    rec.stop(); await done;
+    if (curAbort.signal.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
+    const blob = new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] });
+    const url = URL.createObjectURL(blob);
+    const ext = /mp4/.test(mime) ? 'mp4' : 'webm';
+    statusEl.remove(); statusEl = null;
+    const v = document.createElement('video'); v.className = 'vid'; v.src = url; v.controls = true; v.playsInline = true; card.appendChild(v);
+    const a = document.createElement('a'); a.href = url; a.download = 'sai-video-' + Date.now() + '.' + ext; a.className = 'btn pri'; a.style.display = 'inline-block'; a.style.marginTop = '6px'; a.textContent = '⬇️ Download video'; card.appendChild(a);
+    const mt = document.createElement('div'); mt.className = 'meta'; mt.textContent = imgs.length + ' scenes · ' + Math.round(total / 1000) + 's · ' + Math.round(blob.size / 1024) + ' KB · chat lo save avvadu, download cheskondi'; card.appendChild(mt);
+    chat.push({ role: 'assistant', content: '🎬 Video chesa: ' + idea + ' (' + imgs.length + ' scenes). Malli kavalante `/video ' + idea + '`', t: now(), via: 'Sai video maker' }); saveChat();
+    scrollDown();
+  } catch (e) {
+    card.remove(); addSys(e.name === 'AbortError' ? '⏹ Video aapesam' : '❌ Video fail: ' + e.message);
+  } finally { statusEl = null; setBusy(false); }
+}
+
+/* ================= /app : AI builds a full single-file app, preview + download + publish ================= */
+const K_APPS = 'sai_apps';
+function extractHtml(t) {
+  const m = String(t).match(/```html?\s*\n([\s\S]*?)```/i) || String(t).match(/```html?\s*\n([\s\S]*)$/i);
+  let h = m ? m[1] : (/<html[\s>]/i.test(t) ? t.slice(t.search(/<!doctype|<html/i)) : '');
+  return h.trim();
+}
+function slugify(s) { return (String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30)) || ('app-' + Date.now()); }
+async function buildApp(desc, base) {
+  if (busy) { toast('Konchem wait – inka pani avthondi'); return; }
+  setBusy(true); curAbort = new AbortController();
+  const card = document.createElement('div'); card.className = 'msg bot cursor'; card.innerHTML = '<b>🛠️ ' + (base ? 'App maarustunna: ' : 'App build: ') + esc(desc) + '</b>';
+  statusEl = document.createElement('div'); statusEl.className = 'meta'; card.appendChild(statusEl);
+  msgsEl().appendChild(card); scrollDown();
+  try {
+    const sys = 'You are a senior front-end engineer. Build a COMPLETE, working, beautiful, mobile-first single-file web app. ' +
+      'Output ONLY one ```html code block containing the full file (<!doctype html> ... </html>) with all CSS and JS inline. ' +
+      'No external libraries unless from a CDN like cdn.jsdelivr.net. Use localStorage to save user data. Make it work offline after load. ' +
+      'Make buttons big for phones. UI text in simple English or Tenglish as the request suggests. No placeholders or TODOs – everything must work. Put <title> with a short app name.';
+    const msgs = [{ role: 'system', content: sys }];
+    if (base) msgs.push({ role: 'user', content: 'Current app code:\n```html\n' + base.html + '\n```' }, { role: 'user', content: 'Change it: ' + desc + '\nReturn the FULL updated file.' });
+    else msgs.push({ role: 'user', content: desc });
+    let latest = '';
+    const res = await callLLM(msgs, (f) => { latest = f; setStatus('✍️ Code raastunna… ' + Math.round(f.length / 1024) + ' KB'); }, curAbort.signal, { prefer: S.geminiKey ? 'gemini' : null, timeoutMs: 120000, temperature: 0.3, maxTokens: 32000 });
+    const html = extractHtml(res.text);
+    if (!html || html.length < 200) throw new Error('AI full code ivvaledu. Malli try cheyyandi (Gemini key unte better).');
+    const tm = html.match(/<title>([^<]*)<\/title>/i);
+    const name = (tm && tm[1].trim()) || (base && base.name) || desc.slice(0, 30);
+    const apps = store.get(K_APPS, []);
+    const app = { id: base ? base.id : String(now()), name, slug: base ? base.slug : slugify(name), desc, html, t: now(), via: res.provider.name + ' · ' + res.provider.model, url: base ? base.url : '' };
+    const i = apps.findIndex((a) => a.id === app.id); if (i > -1) apps[i] = app; else apps.push(app);
+    while (apps.length > 12) apps.shift();
+    if (!store.set(K_APPS, apps)) { apps.splice(0, apps.length - 3); store.set(K_APPS, apps); }
+    card.remove();
+    chat.push({ role: 'assistant', content: '✅ App ready: **' + name + '** (' + Math.round(html.length / 1024) + ' KB). Preview, download, publish – `/apps` lo untundi.', t: now(), via: app.via }); saveChat();
+    const d = bubble(chat[chat.length - 1]);
+    const bt = document.createElement('div'); bt.innerHTML = '<button class="btn pri">▶ Open app</button>'; bt.firstChild.onclick = () => showAppPreview(app); d.appendChild(bt);
+    msgsEl().appendChild(d); scrollDown();
+    showAppPreview(app);
+  } catch (e) {
+    card.remove(); addSys(e.name === 'AbortError' ? '⏹ App build aapesam' : '❌ App build fail: ' + e.message);
+  } finally { statusEl = null; setBusy(false); }
+}
+function downloadText(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/html' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
+function showAppPreview(app) {
+  const saved = !!app.id;
+  openSheet(head('📱 ' + esc(app.name)) +
+    '<iframe class="appf" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"></iframe>' +
+    '<div><button class="btn" id="aDl">⬇️ Download</button>' + (saved ? '<button class="btn pri" id="aPub">🚀 Publish (live link)</button><button class="btn" id="aEd">✏️ Maarchu</button>' : '') + '<button class="btn" data-close>Close</button></div>' +
+    (app.url ? '<div class="hint">Live: <a href="' + esc(app.url) + '" target="_blank" rel="noopener">' + esc(app.url) + '</a></div>' : '') +
+    '<div class="hint" id="aMsg"></div>', (p) => {
+    // sandboxed preview has no real localStorage -> give it a memory-only shim so apps don't crash (keys stay safe)
+    const shim = '<script>(function(){try{window.localStorage.length;}catch(e){var m={},L={getItem:function(k){return k in m?m[k]:null},setItem:function(k,v){m[k]=String(v)},removeItem:function(k){delete m[k]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null}};Object.defineProperty(L,"length",{get:function(){return Object.keys(m).length}});try{Object.defineProperty(window,"localStorage",{value:L});Object.defineProperty(window,"sessionStorage",{value:L});}catch(_){}}})();<\/script>';
+    $('.appf', p).srcdoc = /<head[^>]*>/i.test(app.html) ? app.html.replace(/<head[^>]*>/i, (h) => h + shim) : shim + app.html;
+    $('#aDl', p).onclick = () => downloadText((app.slug || 'app') + '.html', app.html);
+    if (!saved) return;
+    $('#aEd', p).onclick = () => { const w = prompt('Em maarchali?'); if (w && w.trim()) { closeSheet(); buildApp(w.trim(), app); } };
+    $('#aPub', p).onclick = async () => {
+      const msg = $('#aMsg', p);
+      if (!ghReady()) { msg.textContent = 'Publish kosam Settings lo GitHub token pettandi (only Sai-agent repo, Contents read/write).'; return; }
+      try {
+        msg.textContent = '🚀 GitHub ki push chestunna…';
+        const path = 'apps/' + app.slug + '/index.html';
+        let sha; try { const cur = await ghGetFile(path); sha = cur.sha; } catch (_) {}
+        await ghPutFile(path, app.html, sha, 'Sai Agent app: ' + app.name);
+        app.url = 'https://' + S.ghOwner.toLowerCase() + '.github.io/' + S.ghRepo + '/apps/' + app.slug + '/';
+        const apps = store.get(K_APPS, []); const i = apps.findIndex((a) => a.id === app.id); if (i > -1) { apps[i].url = app.url; store.set(K_APPS, apps); }
+        msg.innerHTML = '✅ Publish ayyindi! 1-3 nimishallo live: <a href="' + esc(app.url) + '" target="_blank" rel="noopener">' + esc(app.url) + '</a>';
+      } catch (e) { msg.textContent = '❌ Publish fail: ' + e.message; }
+    };
+  });
+}
+function openApps() {
+  const apps = store.get(K_APPS, []).slice().reverse();
+  openSheet(head('📱 Naa Apps') + (apps.length ? apps.map((a) => '<div class="li"><span class="tx"><b>' + esc(a.name) + '</b><br><span class="meta">' + esc(fmtTime(a.t)) + (a.url ? ' · live' : '') + '</span></span><button class="btn" data-o="' + esc(a.id) + '">Open</button><button class="x" data-d="' + esc(a.id) + '">🗑️</button></div>').join('') : '<p class="hint">Inka apps levu. `/app Telugu quiz game` try cheyyandi.</p>'), (p) => {
+    p.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => showAppPreview(apps.find((a) => a.id === b.dataset.o))));
+    p.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { if (!confirm('Delete cheyyala?')) return; store.set(K_APPS, store.get(K_APPS, []).filter((a) => a.id !== b.dataset.d)); openApps(); }));
+  });
 }
 
 /* ================= Commands ================= */
 const HELP = `**Commands**
 - \`/img <prompt>\` – image generate chestundi
+- \`/video <idea>\` – AI images tho video (reel) chestundi, download cheyochu
+- \`/app <em app kavali>\` – full app/website/game build chesi preview chupistundi, GitHub lo publish cheyochu
+- \`/apps\` – nuvvu build chesina apps list
+- 📎 – photo (AI chustundi) leda code/text file attach
 - \`/upgrade <em maarchali>\` – app ni AI tho improve chesi GitHub ki commit (Settings lo GitHub token kavali)
 - \`/rollback\` – last upgrade ni venakki
 - \`/clear\` – chat clear
@@ -475,6 +714,9 @@ async function command(text) {
       chat.push(am); saveChat(); msgsEl().appendChild(bubble(am)); scrollDown();
       return true;
     }
+    case '/video': case '/reel': if (!arg) { addSys('Usage: `/video Godavari sunset lo boat journey`'); return true; } { const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); } await makeVideo(arg); return true;
+    case '/app': case '/build': if (!arg) { addSys('Usage: `/app Telugu quiz game with score`'); return true; } { const um = { role: 'user', content: text, t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); } await buildApp(arg); return true;
+    case '/apps': openApps(); return true;
     case '/upgrade': await upgrade(arg); return true;
     case '/rollback': await rollback(); return true;
     default: return false; // unknown -> send to AI as normal text
@@ -557,7 +799,7 @@ function openSettings(first) {
   '<div class="tog"><input type="checkbox" id="sPol" ' + (S.usePollinations !== false ? 'checked' : '') + '><span>Key lekapothe Pollinations (no-key, slow) last option ga vaadu</span></div>' +
   '<h3>🧩 Models</h3>' +
   '<label>Groq models (order lo, comma tho)</label><input id="sGroqM" value="' + esc(S.groqModels) + '">' +
-  '<label>Gemini model</label><input id="sGemM" value="' + esc(S.geminiModel) + '">' +
+  '<label>Gemini models (order lo, comma tho)</label><input id="sGemM" value="' + esc(S.geminiModel) + '">' +
   '<label>OpenRouter model</label><input id="sOrM" value="' + esc(S.orModel) + '">' +
   '<h3>🎨 Look & Voice</h3>' +
   '<div class="row"><div><label>Theme</label><select id="sTheme"><option value="dark">Dark</option><option value="light">Light</option></select></div>' +
@@ -951,6 +1193,7 @@ function init() {
   $('#send').onclick = () => send();
   $('#stop').onclick = () => { if (curAbort) curAbort.abort(); try { speechSynthesis.cancel(); } catch (_) {} };
   $('#mic').onclick = toggleMic;
+  setupAttach();
   $('#bSet').onclick = () => openSettings(false);
   $('#bMem').onclick = openMemory;
   $('#bTodo').onclick = openTodos;
@@ -961,6 +1204,8 @@ function init() {
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !/Android|iPhone/i.test(navigator.userAgent)) { e.preventDefault(); send(); } });
   // delegated: copy buttons + welcome chips
   $('#msgs').addEventListener('click', (e) => {
+    const rn = e.target.closest('.run');
+    if (rn) { showAppPreview({ name: 'Code run', html: rn.parentElement.querySelector('code').textContent }); return; }
     const cp = e.target.closest('.cp');
     if (cp) {
       const code = cp.parentElement.querySelector('code').textContent;
@@ -1001,7 +1246,7 @@ function init() {
   window.addEventListener('offline', () => { toast('📴 Offline – internet vachaka AI pani chestundi'); });
 
   // test / debug hooks
-  window.SaiAgent = { callLLM, providers, processTags, md, applyEdits, checkUpdate, state: () => ({ S, chat, memory, todos, provStats }) };
+  window.SaiAgent = { makeVideo, buildApp, extractHtml, callLLM, providers, processTags, md, applyEdits, checkUpdate, state: () => ({ S, chat, memory, todos, provStats }) };
 
   // boot OK -> reset watchdog counter
   if (!PREVIEW && !LKG_MODE) localStorage.setItem('sai_boot_fails', '0');
