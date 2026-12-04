@@ -194,11 +194,11 @@ function md(text) {
 }
 
 /* ================= Tags: [REMEMBER: ] [TODO: | ] [IMAGE: ] ================= */
-const TAG_RE = /\[(REMEMBER|TODO|IMAGE|PHOTO|VIDEO|APP|UPGRADE)\s*:\s*([^\]]*)\]/gi;
+const TAG_RE = /\[(REMEMBER|TODO|CALENDAR|IMAGE|PHOTO|VIDEO|APP|UPGRADE)\s*:\s*([^\]]*)\]/gi;
 function stripThink(t) { return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ''); }
 function visibleText(t) {
   // hide complete tags and a half-written tag at the end while streaming
-  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP|U|UP|UPG|UPGR|UPGRA|UPGRAD|UPGRADE)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
+  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|C|CA|CAL|CALE|CALEN|CALEND|CALENDA|CALENDAR|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP|U|UP|UPG|UPGR|UPGRA|UPGRAD|UPGRADE)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 function imgSize(prompt) {
   const t = String(prompt).toLowerCase();
@@ -275,8 +275,17 @@ function processTags(raw) {
       const [txt, when] = body.split('|').map((x) => (x || '').trim());
       let due = null;
       if (when) { const d = new Date(when); if (!isNaN(d)) due = d.getTime(); }
+      const dup = todos.some((x) => !x.done && x.text.toLowerCase() === (txt || body).toLowerCase() && (x.due || 0) === (due || 0));
+      if (dup) { notes.push('ℹ️ Ee to-do already undi: ' + (txt || body) + ' – malli add cheyyaledu.'); continue; }
       todos.push({ id: now() + Math.random(), text: txt || body, due, done: false, notified: false, t: now() });
       notes.push('✅ To-do add chesa: ' + (txt || body) + (due ? ' (⏰ ' + fmtTime(due) + ')' : ''));
+    } else if (kind === 'CALENDAR') {
+      const [title, when, mins] = body.split('|').map((x) => (x || '').trim());
+      const d = new Date(when || ''); if (isNaN(d)) { notes.push('⚠️ Calendar ki time ardham kaaledu – date & time tho malli cheppandi.'); continue; }
+      const e = new Date(d.getTime() + (parseInt(mins, 10) || 60) * 60000);
+      const z = (x) => x.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+      const url = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(title || 'Event') + '&dates=' + z(d) + '/' + z(e) + '&details=' + encodeURIComponent('Sai Agent nunchi');
+      notes.push('📅 **' + (title || 'Event') + '** – ' + fmtTime(d.getTime()) + '\n👉 [Google Calendar lo open cheyyi](' + url + ') → **Save** nokkandi. Appude mee Gmail calendar lo add avtundi.\n_(Nijam: nenu mee Google account ni direct ga touch cheyyalenu – Save meere nokkali.)_');
     } else if (kind === 'IMAGE') {
       images.push(imgUrl(body));
     } else if (kind === 'PHOTO') {
@@ -304,11 +313,14 @@ NOW: ${dt} (local time ${iso}, timezone ${tz || 'Asia/Kolkata'}).
 SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own line):
 - [REMEMBER: short fact] -> when the user tells a lasting personal fact or preference worth remembering (name, likes, family, goals). Do not repeat facts already in memory.
 - [TODO: task text | YYYY-MM-DDTHH:MM] -> when the user asks for a reminder/to-do. Time part is optional; use local time in that ISO format.
+- [CALENDAR: event title | YYYY-MM-DDTHH:MM | minutes] -> when the user wants an event/meeting in Google Calendar / Gmail calendar. The app shows a button that opens Google Calendar with the event filled; the USER must tap Save. Say exactly that (e.g. "Calendar button istunna, open chesi Save nokkandi"); never say it is already added. Do not also add a TODO unless they asked for a phone reminder too.
 - [PHOTO: exact name in English] -> when the user wants a picture of a REAL existing person, place, building, animal or thing (e.g. "narendra modi image", "taj mahal photo", "chiranjeevi pic"). The app shows the real photo from Wikipedia. Use the full proper name (e.g. Narendra Modi). Do not use IMAGE for real people.
 - [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create/imagine a NEW AI image (art, scenes, ideas, cartoons).
 - [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
 - [UPGRADE: exact change in English] -> when the user asks to add/change/fix a feature, button, setting, command, design or bug IN THIS SAI AGENT APP ITSELF (e.g. "nee lo dark mode add cheyyi", "app lo calculator button pettu", "ee error fix cheyyi"). The app rewrites its own code, tests it, and updates itself automatically. Reply one short line like "Sare, ee feature add chestunna, 1 min" plus the tag. NEVER say it is already done/enabled; the app reports when it is ready. Write the change as the user's REAL goal (e.g. "stop the translate popup" means the popup must not appear, not a notification about it); if they say an earlier fix did not work, say so in the tag. Only one UPGRADE tag per reply. Note: the app is already dark themed; for "dark mode" add a light/dark theme toggle. Do NOT use it for building a separate app (use APP for that).
 - [APP: full description of the app/website/game to build] -> when the user asks to build an app, website, tool or game. The app writes and previews it.
+WHAT THIS APP CAN DO: chat, web search, local to-do reminders on this phone, memory, images, photos, short videos, build apps, self-upgrade (owner), Google Calendar button (user taps Save).
+WHAT IT CANNOT DO: it has NO access to the user's Gmail/Google account, contacts, WhatsApp, SMS, calls, files or other apps; it cannot send emails or messages. If asked for those, say honestly "Idi nenu cheyyalenu" and offer the closest real option (calendar button, a ready-to-copy message, or ask the owner to add it via upgrade). Never write "chestunna"/"chesa" for anything that has no tag above. If the user asks "ekkada chesav / denilo chesav", answer truthfully what the app really did (e.g. "phone lo to-do ga matrame pettanu, Gmail lo kaadu").
 TRUTH (most important): Never lie, never invent facts, names, numbers, dates, results, quotes or links. For news, results, prices, scores or anything recent, answer ONLY from LIVE WEB RESULTS and name the source; if they do not clearly say it, reply "Naaku confirm ga teliyadu" and suggest /web. Never say a task, feature or file is done unless the app actually showed it done. If unsure, say so plainly. Old knowledge: say it may be outdated.
 WEB: The app searches the internet automatically for news/current questions and adds LIVE WEB RESULTS below. If a question needs current info and there are no live results, do not guess: say you could not confirm and suggest \`/web <question>\`.
 For normal coding questions, just answer with markdown code blocks. You CAN see photos the user attaches.
@@ -702,7 +714,7 @@ async function ask(vision, aopt) {
   const raw = res ? res.text : partial;
   const { text, images, notes, jobs } = processTags(raw || '');
   const srcMd = sources.length && text ? '\n\n🌐 **Sources:** ' + sources.map((r, i) => '[' + (i + 1) + '. ' + String(r.title).replace(/[\[\]]/g, '').slice(0, 50) + '](' + r.url + ')').join(' · ') : '';
-  const am = { role: 'assistant', content: (text || (stopped ? '_(aapesam)_' : '…')) + srcMd + (stopped && text ? '\n\n_(aapesam ⏹)_' : ''), images, t: now(), via: res ? res.provider.name + ' · ' + res.provider.model + webVia : 'stopped' };
+  const am = { role: 'assistant', content: (text || (stopped ? '_(aapesam)_' : (notes.length ? '👇' : '…'))) + srcMd + (stopped && text ? '\n\n_(aapesam ⏹)_' : ''), images, t: now(), via: res ? res.provider.name + ' · ' + res.provider.model + webVia : 'stopped' };
   chat.push(am);
   PLUG.hooks.reply.forEach((fn) => { try { fn(text || ''); } catch (e) { logHealth('warn', 'plugin hook: ' + e.message); } });
   notes.forEach((n) => chat.push({ role: 'sys', content: n, t: now() }));
