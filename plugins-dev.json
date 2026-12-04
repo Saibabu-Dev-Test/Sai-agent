@@ -25,5 +25,14 @@
     "ver": "1796371767746",
     "on": true,
     "t": "2026-12-04T08:09:29.468Z"
+  },
+  {
+    "name": "video-gen-btn",
+    "file": "video-gen-btn.js",
+    "desc": "adds free video generation button/icon top bar (Tenglish)",
+    "use": "top lo 🎥 button (Tenglish)",
+    "ver": "1796371902848",
+    "on": true,
+    "t": "2026-12-04T08:11:44.728Z"
   }
 ]
