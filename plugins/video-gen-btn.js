@@ -1,67 +1,34 @@
-// Video Generation Button Plugin for Sai Agent
-// Adds a 🎥 button to the header that opens a sheet to generate a free video link.
+// video-gen-btn plugin – adds a 🎬 button to the top bar for quick video generation (placeholder)
 
-(function(){
-  // Add header button
-  SA.addHeaderButton('🎥', 'Free Video', onVideoButtonClick);
+(function() {
+  // Add a header button with an emoji and tooltip
+  SA.addHeaderButton('🎬', 'Video Generation', async () => {
+    try {
+      // Ask the user what kind of video they want
+      const prompt = await SA.ask('Enter video description (placeholder video will be shown)');
+      if (!prompt) return; // user cancelled
 
-  // After button is added, tag it for verification
-  setTimeout(() => {
-    const btn = document.querySelector('button[title="Free Video"]');
-    if (btn) btn.dataset.plugin = 'video-gen-btn';
-  }, 0);
+      // Placeholder video URL (free sample video)
+      const videoUrl = 'https://sample-videos.com/video123/mp4/720/big_buck_bunny_720p_1mb.mp4';
 
-  // Click handler: open bottom sheet with prompt UI
-  function onVideoButtonClick() {
-    SA.sheet(
-      'Free Video Generation',
-      `
-        <div style="padding:1rem;">
-          <textarea id="vgPrompt" placeholder="Enter video description..." style="width:100%;height:80px;margin-bottom:8px;"></textarea>
-          <br/>
-          <button id="vgGenerate" style="padding:6px 12px;">Generate</button>
+      // Show the video in a bottom sheet with the user's prompt as caption
+      SA.sheet(
+        'Generated Video',
+        `
+        <div style="text-align:center; padding:1rem;">
+          <video controls style="max-width:100%; height:auto;" src="${SA.esc(videoUrl)}"></video>
+          <p style="margin-top:0.5rem; color:var(--fg);">${SA.esc(prompt)}</p>
         </div>
-      `,
-      initSheet
-    );
-  }
-
-  // Initialize sheet UI
-  function initSheet(panel) {
-    const btn = panel.querySelector('#vgGenerate');
-    const txt = panel.querySelector('#vgPrompt');
-
-    btn.onclick = async () => {
-      const prompt = txt.value.trim();
-      if (!prompt) {
-        SA.toast('Prompt empty');
-        return;
-      }
-      try {
-        SA.toast('Generating video...');
-        // Ask the AI to give a direct free video URL
-        const reply = await SA.ask(
-          `Give me a direct link to a free short video (max 30 seconds) that matches the description: "${prompt}". 
-Return ONLY the URL, no extra text.`,
-          `You are a helpful assistant that only returns a free video URL.`
-        );
-        const url = reply.trim();
-        // Show video in chat
-        SA.say(`
-**Generated Video:**  
-
-<video controls src="${SA.esc(url)}" style="max-width:100%;"></video>
-        `);
-      } catch (e) {
-        SA.say('Error generating video: ' + SA.esc(e.message));
-      }
-    };
-  }
-
-  // Optional minimal CSS (makes button a bit nicer)
-  SA.addCSS(`
-    button[data-plugin="video-gen-btn"] {
-      font-size: 1.2rem;
+        `,
+        // onMount (optional) – focus the video element
+        panelEl => {
+          const vid = panelEl.querySelector('video');
+          if (vid) vid.focus();
+        }
+      );
+    } catch (e) {
+      // Friendly Tenglish error message
+      SA.say('Video generation lo error: ' + SA.esc(e.message));
     }
-  `);
+  });
 })();
