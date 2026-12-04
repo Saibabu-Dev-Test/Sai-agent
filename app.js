@@ -307,7 +307,7 @@ SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own li
 - [PHOTO: exact name in English] -> when the user wants a picture of a REAL existing person, place, building, animal or thing (e.g. "narendra modi image", "taj mahal photo", "chiranjeevi pic"). The app shows the real photo from Wikipedia. Use the full proper name (e.g. Narendra Modi). Do not use IMAGE for real people.
 - [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create/imagine a NEW AI image (art, scenes, ideas, cartoons).
 - [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
-- [UPGRADE: exact change in English] -> when the user asks to add/change/fix a feature, button, setting, command, design or bug IN THIS SAI AGENT APP ITSELF (e.g. "nee lo dark mode add cheyyi", "app lo calculator button pettu", "ee error fix cheyyi"). The app rewrites its own code, tests it, and updates itself automatically. Reply one short line like "Sare, ee feature add chestunna, 1 min" plus the tag. NEVER say it is already done/enabled; the app reports when it is ready. Only one UPGRADE tag per reply. Note: the app is already dark themed; for "dark mode" add a light/dark theme toggle. Do NOT use it for building a separate app (use APP for that).
+- [UPGRADE: exact change in English] -> when the user asks to add/change/fix a feature, button, setting, command, design or bug IN THIS SAI AGENT APP ITSELF (e.g. "nee lo dark mode add cheyyi", "app lo calculator button pettu", "ee error fix cheyyi"). The app rewrites its own code, tests it, and updates itself automatically. Reply one short line like "Sare, ee feature add chestunna, 1 min" plus the tag. NEVER say it is already done/enabled; the app reports when it is ready. Write the change as the user's REAL goal (e.g. "stop the translate popup" means the popup must not appear, not a notification about it); if they say an earlier fix did not work, say so in the tag. Only one UPGRADE tag per reply. Note: the app is already dark themed; for "dark mode" add a light/dark theme toggle. Do NOT use it for building a separate app (use APP for that).
 - [APP: full description of the app/website/game to build] -> when the user asks to build an app, website, tool or game. The app writes and previews it.
 TRUTH (most important): Never lie, never invent facts, names, numbers, dates, results, quotes or links. For news, results, prices, scores or anything recent, answer ONLY from LIVE WEB RESULTS and name the source; if they do not clearly say it, reply "Naaku confirm ga teliyadu" and suggest /web. Never say a task, feature or file is done unless the app actually showed it done. If unsure, say so plainly. Old knowledge: say it may be outdated.
 WEB: The app searches the internet automatically for news/current questions and adds LIVE WEB RESULTS below. If a question needs current info and there are no live results, do not guess: say you could not confirm and suggest \`/web <question>\`.
@@ -1846,6 +1846,7 @@ function plugApi(name) {
     onReply: (fn) => PLUG.hooks.reply.push(fn), onSend: (fn) => PLUG.hooks.send.push(fn),
     sheet: (title, html, onMount) => openSheet(head(esc(title)) + html, onMount),
     md: (t) => md(t), esc: (t) => esc(t), $: (q) => document.querySelector(q), $$: (q) => Array.from(document.querySelectorAll(q)),
+    permission: async (kind) => { try { if (kind === 'notifications') return (await Notification.requestPermission()) === 'granted'; if (kind === 'location') return await new Promise((ok) => navigator.geolocation.getCurrentPosition(() => ok(true), () => ok(false))); if (kind === 'mic' || kind === 'camera') { const st = await navigator.mediaDevices.getUserMedia(kind === 'mic' ? { audio: true } : { video: true }); st.getTracks().forEach((t) => t.stop()); return true; } } catch (_) {} return false; },
     image: (prompt) => imgUrl(prompt), settings: () => Object.assign({}, S, { ghToken: undefined, groqKey: undefined, geminiKey: undefined })
   };
 }
@@ -1859,6 +1860,7 @@ SA.get(key, default)  SA.set(key, value)              // save data on phone (per
 SA.onReply(fn(text))  SA.onSend(fn(text))             // hooks after AI reply / when user sends
 SA.sheet(title, html, onMount(panelEl))               // open a bottom sheet with your html
 SA.image(prompt) -> image url  SA.md(text) SA.esc(text) SA.$(css) SA.$$(css) SA.settings()
+SA.permission('notifications'|'location'|'mic'|'camera') -> Promise<bool>  // ask the phone for access when the feature needs it
 Use fetch() for free no-key public APIs (CORS-enabled). Never ask for or store passwords.`;
 function runPlugin(p, code) {
   const fn = new Function('SA', '"use strict";\n' + code + '\n//# sourceURL=plugin-' + p.name + '.js');
@@ -1896,23 +1898,32 @@ async function upgradePlugin(what, auto) {
     const existing = list.map((p) => '- ' + p.name + ': ' + (p.desc || '')).join('\n') || '(none)';
     const sys = 'You write ONE small plugin for "Sai Agent", a mobile chat PWA (dark UI, Telugu-English users). ' + PLUG_DOC +
       '\nRules: the code runs once at app start with SA in scope; register commands/buttons/css/hooks; wrap async work in try/catch and show friendly Tenglish errors with SA.say; keep it under 250 lines; must work on Android Chrome; no external scripts; no top-level await; no import/export. ' +
-      'Output EXACTLY this format and nothing else:\nNAME: short-kebab-name\nDESC: one line what it does (Tenglish)\nUSE: one line how the user uses it (Tenglish, e.g. "/calc 5*8" or "top lo 🌙 button")\n```js\n<plugin code>\n```';
+      '\nTHINK FIRST about the user\'s REAL goal (e.g. "stop a popup" means the popup must never appear, NOT show a message about it). Do not add toasts/chat messages that only claim something is done. ' +
+      'If an existing plugin already tries the same thing, use THAT plugin\'s NAME (it will be replaced) instead of making a duplicate; if the user says it still does not work, that approach failed, so use a different real fix. ' +
+      'A plugin runs AFTER the page loads, so it CANNOT change things the browser decides at load time (Chrome translate popup, page language, app icon/name, install banner, service worker), and it cannot control the phone outside the browser. For those, output only:\nCANNOT: short honest reason (Tenglish)\n' +
+      'Otherwise output EXACTLY this format and nothing else:\nNAME: short-kebab-name\nDESC: one line what it does (Tenglish)\nUSE: one line how the user uses it (Tenglish, e.g. "/calc 5*8" or "top lo 🌙 button")\nVERIFY: one JS expression (single line) that returns true only if the feature is really in place right after the code ran, e.g. !!document.querySelector(\'#myBtn\') or !!document.querySelector(\'style[data-plugin]\')\n```js\n<plugin code>\n```';
     const user = 'USER WANTS: ' + what + '\n\nExisting plugins:\n' + existing + (oldCode ? '\n\nUPDATE this plugin (' + target.name + '), current code:\n```js\n' + oldCode + '\n```' : '');
     const att = (auto && auto.attempt) || 1;
     const prefs = [null, S.geminiKey ? 'gemini' : 'openrouter', 'puter', 'pollinations', null];
     const res = await callLLM([{ role: 'system', content: sys }, { role: 'user', content: user }], null, curAbort.signal, { timeoutMs: 90000, temperature: 0.2, maxTokens: 6000, prefer: prefs[att - 1] || null });
     const out = stripThink(res.text);
+    const cannot = (out.match(/^CANNOT:\s*(.+)/m) || [])[1];
+    if (cannot && !/```/.test(out)) { addSys('🙏 Nijam cheptunna: idi feature (plugin) tho kudaradu – ' + cannot.trim() + '\nIdi app core lo maarchali. Hark ni adagandi, ledu `/upgrade core ' + what.split('\n')[0].slice(0, 80) + '` try cheyyandi.'); logHealth('warn', 'plugin cannot: ' + cannot); return; }
     const code = (out.match(/```(?:js|javascript)?\s*\n([\s\S]*?)```/) || [])[1];
     if (!code || code.length < 30) throw new Error('AI code ivvaledu');
     const name = target ? target.name : slugify((out.match(/NAME:\s*(.+)/) || [])[1] || what);
     const desc = ((out.match(/DESC:\s*(.+)/) || [])[1] || what).trim().slice(0, 140);
     const use = ((out.match(/USE:\s*(.+)/) || [])[1] || '').trim().slice(0, 140);
+    const verify = ((out.match(/^VERIFY:\s*(.+)$/m) || [])[1] || '').trim();
+    if (!target) { const ex = list.find((p) => p.name === name); if (ex) { target = ex; try { const f = await ghGetFile('plugins/' + ex.file); oldSha = f.sha; } catch (_) {} } }
     try { new Function('SA', code); } catch (e) { throw new Error('Code lo syntax error: ' + e.message); }
     // live test right here, before saving: if it throws, nothing is saved
     const before = { cmds: Object.assign({}, PLUG.cmds), r: PLUG.hooks.reply.length, s: PLUG.hooks.send.length };
     document.querySelectorAll('[data-plugin="' + name + '"]').forEach((el) => el.remove());
     Object.keys(PLUG.cmds).forEach((c) => { if (PLUG.cmds[c].plugin === name) delete PLUG.cmds[c]; });
     try { runPlugin({ name }, code); } catch (e) { PLUG.cmds = before.cmds; document.querySelectorAll('[data-plugin="' + name + '"]').forEach((el) => el.remove()); throw new Error('Test lo error: ' + e.message); }
+    let verified = false;
+    if (verify) { let vr = false; try { await sleep(400); vr = !!(new Function('return (' + verify + ');'))(); } catch (e) { vr = false; } if (!vr) { document.querySelectorAll('[data-plugin="' + name + '"]').forEach((el) => el.remove()); throw new Error('Check fail – code run ayyindi kani feature nijanga pani cheyyatledu (' + verify.slice(0, 80) + ')'); } verified = true; }
     const file = name + '.js'; const ver = String(now());
     const msg = 'Sai Agent auto-upgrade: ' + (target ? 'update ' : 'add ') + name;
     await ghPutFile('plugins/' + file, code, oldSha, msg);
@@ -1922,7 +1933,7 @@ async function upgradePlugin(what, auto) {
     await ghPutFile('plugins-dev.json', JSON.stringify(list, null, 2) + '\n', listSha, msg + ' (test list)');
     const bad = store.get('sai_plugin_bad', {}); Object.keys(bad).forEach((k) => { if (k.indexOf(name + '@') === 0) delete bad[k]; }); store.set('sai_plugin_bad', bad);
     upgrades.push({ t: now(), msg, plugin: name, version: ver }); store.set(K.upg, upgrades.slice(-20));
-    addSys('🎉 **Ready: ' + name + '** (' + (target ? 'update' : 'kotha feature') + ', via ' + res.provider.name + ')\n' + desc + (use ? '\n👉 Ela vadali: ' + use : '') + '\nIppude meeku (test lo) pani chestundi. Bagunte ☰ → 🚀 **Publish** nokkandi – appudu andariki vastundi. Nachakapothe `/plugin off ' + name + '`.');
+    addSys((verified ? '🎉 **Ready: ' : '🧪 **Try cheyyandi: ') + name + '** (' + (target ? 'update' : 'kotha feature') + ', via ' + res.provider.name + ')\n' + desc + (use ? '\n👉 Ela vadali: ' + use : '') + (verified ? '\n✔️ Phone lo check chesa – feature load ayyindi.' : '\n⚠️ Auto-check cheyyalekapoyanu.') + '\nMeeru okasari chusi cheppandi – pani cheyyakapothe "' + name + ' pani cheyyatledu" ani cheppandi, vere vidhanga chesta. Bagunte ☰ → 🚀 **Publish**. Vaddu ante `/plugin off ' + name + '`.');
   } catch (e) {
     if (e.name === 'AbortError' && curAbort.signal.aborted && !(e.message || '').startsWith('Timeout')) addSys('⏹ Upgrade aapesam (stop nokkaru).');
     else if (((auto && auto.attempt) || 1) < 5) {

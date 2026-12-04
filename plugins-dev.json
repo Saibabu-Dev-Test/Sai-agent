@@ -7,32 +7,5 @@
     "ver": "1796327482439",
     "on": true,
     "t": "2026-12-03T19:51:24.580Z"
-  },
-  {
-    "name": "translation-notify",
-    "file": "translation-notify.js",
-    "desc": "App open ki notification istundi translation disabled (Tenglish)",
-    "use": "just open the app, toast will appear automatically",
-    "ver": "1796356434897",
-    "on": true,
-    "t": "2026-12-04T03:53:56.727Z"
-  },
-  {
-    "name": "notranslate-meta",
-    "file": "notranslate-meta.js",
-    "desc": "adds google notranslate meta tag to stop translate popup (Tenglish)",
-    "use": "automatically works on start, or toggle with “/notranslate” command or 🌐 button",
-    "ver": "1796356784665",
-    "on": true,
-    "t": "2026-12-04T03:59:46.888Z"
-  },
-  {
-    "name": "notranslate-toggle",
-    "file": "notranslate-toggle.js",
-    "desc": "Chrome translate popup ni block cheyadaniki meta tag inject cheyadam & toggle setting (Tenglish)",
-    "use": "top lo 🌐 button click chey or /notranslate toggle command use chey (Tenglish)",
-    "ver": "1796356941395",
-    "on": true,
-    "t": "2026-12-04T04:02:23.353Z"
   }
 ]
