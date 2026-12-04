@@ -195,11 +195,11 @@ function md(text) {
 }
 
 /* ================= Tags: [REMEMBER: ] [TODO: | ] [IMAGE: ] ================= */
-const TAG_RE = /\[(REMEMBER|TODO|CALENDAR|EMAIL|GOOGLE|IMAGE|PHOTO|VIDEO|APP|UPGRADE)\s*:\s*([^\]]*)\]/gi;
+const TAG_RE = /\[(REMEMBER|TODO|CALENDAR|EMAIL|GOOGLE|ROBOT|IMAGE|PHOTO|VIDEO|APP|UPGRADE)\s*:\s*([^\]]*)\]/gi;
 function stripThink(t) { return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ''); }
 function visibleText(t) {
   // hide complete tags and a half-written tag at the end while streaming
-  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|C|CA|CAL|CALE|CALEN|CALEND|CALENDA|CALENDAR|E|EM|EMA|EMAI|EMAIL|G|GO|GOO|GOOG|GOOGL|GOOGLE|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP|U|UP|UPG|UPGR|UPGRA|UPGRAD|UPGRADE)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
+  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|C|CA|CAL|CALE|CALEN|CALEND|CALENDA|CALENDAR|E|EM|EMA|EMAI|EMAIL|G|GO|GOO|GOOG|GOOGL|GOOGLE|RO|ROB|ROBO|ROBOT|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP|U|UP|UPG|UPGR|UPGRA|UPGRAD|UPGRADE)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 function imgSize(prompt) {
   const t = String(prompt).toLowerCase();
@@ -280,7 +280,7 @@ function processTags(raw) {
       if (dup) { notes.push('ℹ️ Ee to-do already undi: ' + (txt || body) + ' – malli add cheyyaledu.'); continue; }
       todos.push({ id: now() + Math.random(), text: txt || body, due, done: false, notified: false, t: now() });
       notes.push('✅ To-do add chesa: ' + (txt || body) + (due ? ' (⏰ ' + fmtTime(due) + ')' : ''));
-    } else if (kind === 'CALENDAR' || kind === 'EMAIL' || kind === 'GOOGLE') {
+    } else if (kind === 'CALENDAR' || kind === 'EMAIL' || kind === 'GOOGLE' || kind === 'ROBOT') {
       jobs.push({ kind, body });
     } else if (kind === 'IMAGE') {
       images.push(imgUrl(body));
@@ -391,6 +391,63 @@ async function doGoogle(body) {
   if (gOk()) return run();
   needGoogle(act + ' kosam', run);
 }
+/* ================= Browser robot (GitHub Actions, free) =================
+   The phone writes a trigger, the robot answers with a one-time public key, the phone sends the task
+   encrypted to it. Progress, questions and results come back AES-encrypted. Logins (cookies) stay
+   saved encrypted with a vault key that only this phone has. */
+const RB = 'robot';
+const ab64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
+const b64ab = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function rbGet(p) { try { const f = await ghGetFile(p, RB); return JSON.parse(f.text); } catch (e) { if (/404/.test(e.message)) return null; throw e; } }
+async function rbPut(p, obj) { let sha; try { sha = (await ghGetFile(p, RB)).sha; } catch (_) {} return ghPutFile(p, JSON.stringify(obj), sha, 'robot', RB); }
+function robotVault() { let v = store.get('sai_robot_vault', ''); if (!v) { v = ab64(crypto.getRandomValues(new Uint8Array(32))); store.set('sai_robot_vault', v); } return v; }
+async function robotRun(task) {
+  if (!ghReady()) { addSys('🔒 Browser robot owner (Sai) phone lo matrame pani chestundi (GitHub token kavali).'); return; }
+  const id = 't' + now() + Math.floor(Math.random() * 1000);
+  const card = document.createElement('div'); card.className = 'msg sys';
+  const head = '🤖 <b>Browser robot</b>: ' + esc(task.slice(0, 160));
+  const set = (html) => { card.innerHTML = head + '<div style="margin-top:6px">' + html + '</div>'; scrollDown(); };
+  msgsEl().appendChild(card); set('⏳ Robot ni start chestunna (GitHub free computer, ~1 min)…');
+  let key, lastN = 0, t0 = now();
+  try {
+    await rbPut('robot/out/' + id + '.json', { state: 'queued' });
+    await rbPut('robot/in/' + id + '.json', { t: now() });
+    while (now() - t0 < 50 * 60000) {
+      await sleep(key ? 5000 : 6000);
+      const o = await rbGet('robot/out/' + id + '.json').catch(() => null);
+      if (!o) continue;
+      if (o.state === 'expired') { set('❌ Robot task teesukoledu (time out). Malli cheppandi.'); report('Robot', [[false, 'Robot start ayyindi kani task andaledu']]); return; }
+      if (o.state === 'ready' && !key) {
+        const pub = await crypto.subtle.importKey('spki', b64ab(o.pub.replace(/-----[^-]+-----|\s/g, '')), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
+        const raw = crypto.getRandomValues(new Uint8Array(32)); key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const body = { task, keys: { groq: S.groqKey || '', gemini: S.geminiKey || '', openrouter: S.orKey || '' }, vault: robotVault() };
+        const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(body)));
+        const k = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, pub, raw);
+        await rbPut('robot/msg/' + id + '.task.json', { k: ab64(k), iv: ab64(iv), c: ab64(c) });
+        set('🔐 Task lock chesi pampa. Robot pani modalupettindi…'); continue;
+      }
+      if (!o.e || !key) continue;
+      const d = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ab(o.e.iv) }, key, b64ab(o.e.c))));
+      const logH = '<div class="meta" style="white-space:pre-wrap">' + esc((d.log || []).slice(-6).join('\n')) + '</div>';
+      const shot = d.shot ? '<img src="data:image/jpeg;base64,' + d.shot + '" style="width:100%;border-radius:8px;margin-top:6px">' : '';
+      if (d.state === 'running') set('⚙️ Pani chestunna…' + logH);
+      else if (d.state === 'ask' && d.n > lastN) {
+        set('❓ <b>' + esc(d.q) + '</b>' + shot + '<div style="display:flex;gap:6px;margin-top:6px"><input id="rbA' + id + '" type="' + (d.secret ? 'password' : 'text') + '" style="flex:1" autocomplete="off"><button class="chip" id="rbS' + id + '">Pampu</button></div>' + logH);
+        const n = d.n;
+        await new Promise((ok) => { card.querySelector('#rbS' + id).onclick = async () => { const v = card.querySelector('#rbA' + id).value; if (!v) return; const iv = crypto.getRandomValues(new Uint8Array(12)); const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify({ a: v }))); await rbPut('robot/msg/' + id + '.a' + n + '.json', { iv: ab64(iv), c: ab64(c) }); lastN = n; set('✅ Answer pampa (lock chesi). Robot continue chestundi…'); ok(); }; });
+      } else if (d.state === 'done') {
+        const r = d.result || {};
+        set((r.ok ? '✅ ' : '❌ ') + md(r.text || '') + (r.url ? '<div class="meta">' + esc(r.url) + '</div>' : '') + shot + logH);
+        report('Robot: ' + task.slice(0, 60), [[!!r.ok, r.ok ? 'Robot pani poorthi chesindi (screenshot lo chudandi)' : 'Robot poorthi cheyyaledu']]);
+        chat.push({ role: 'sys', content: '🤖 Robot: ' + (r.ok ? '✅ ' : '❌ ') + (r.text || ''), t: now() }); saveChat();
+        return;
+      }
+    }
+    set('⌛ Robot chala time teesukundi – aapesa.');
+  } catch (e) { set('❌ Robot error: ' + esc(e.message)); report('Robot', [[false, e.message]]); }
+}
+
 function b64url(t) { return btoa(unescape(encodeURIComponent(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 function emailCard(body) {   // never sends without the user's tap
   const [to, subj, ...rest] = body.split('|').map((x) => (x || '').trim()); const text = rest.join(' | ').replace(/\\n/g, '\n');
@@ -425,12 +482,13 @@ SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own li
 - [CALENDAR: event title | YYYY-MM-DDTHH:MM | minutes] -> when the user wants an event/meeting in Google Calendar / Gmail calendar. The app adds it directly if Google is connected, else shows a button. Reply one short line like "Calendar lo add chestunna" plus the tag; the app shows a task report with what really happened. Do not also add a TODO unless they asked for a phone reminder too.
 - [EMAIL: to@address | subject | body] -> when the user asks to send/write an email. The app shows the draft and sends from their Gmail only after they tap Send. Never say it is sent. If you don't know the address, ask for it.
 - [GOOGLE: action | query] -> use the user's own Google account. actions: mail (search Gmail, query in Gmail search syntax e.g. "is:unread" or "from:amazon"), events (upcoming calendar events), drive (search Drive files), contacts (find a contact's phone/email), tasks (list Google Tasks), addtask (query "title; YYYY-MM-DDTHH:MM"), youtube (search videos). Reply one short line like "Mee Gmail chustunna" plus the tag; the app fetches real data and answers. Never guess the content.
+- [ROBOT: full task in English with every detail (site, names, dates, what to report)] -> when the task needs a real web browser on other websites: checking a site, filling a form, logging in to a site, booking/ordering (it asks approval before paying), comparing prices on a site, downloading info. A robot browser does it and asks the user for logins/OTP/approval. Reply one short line like "Browser robot ni pamputunna" plus the tag. Never claim the result yourself.
 - [PHOTO: exact name in English] -> when the user wants a picture of a REAL existing person, place, building, animal or thing (e.g. "narendra modi image", "taj mahal photo", "chiranjeevi pic"). The app shows the real photo from Wikipedia. Use the full proper name (e.g. Narendra Modi). Do not use IMAGE for real people.
 - [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create/imagine a NEW AI image (art, scenes, ideas, cartoons).
 - [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
 - [UPGRADE: exact change in English] -> when the user asks to add/change/fix a feature, button, setting, command, design or bug IN THIS SAI AGENT APP ITSELF (e.g. "nee lo dark mode add cheyyi", "app lo calculator button pettu", "ee error fix cheyyi"). The app rewrites its own code, tests it, and updates itself automatically. Reply one short line like "Sare, ee feature add chestunna, 1 min" plus the tag. NEVER say it is already done/enabled; the app reports when it is ready. Write the change as the user's REAL goal (e.g. "stop the translate popup" means the popup must not appear, not a notification about it); if they say an earlier fix did not work, say so in the tag. Only one UPGRADE tag per reply. Note: the app is already dark themed; for "dark mode" add a light/dark theme toggle. Do NOT use it for building a separate app (use APP for that).
 - [APP: full description of the app/website/game to build] -> when the user asks to build an app, website, tool or game. The app writes and previews it.
-WHAT THIS APP CAN DO: chat, web search, local to-do reminders on this phone, memory, images, photos, short videos, build apps, self-upgrade (owner), Google Calendar add/read, Gmail read and send (send only after the user taps Send), Drive search, Contacts, Google Tasks, YouTube search (after Google connect). The app shows a Task report with real results after each action.
+WHAT THIS APP CAN DO: chat, web search, local to-do reminders on this phone, memory, images, photos, short videos, build apps, self-upgrade (owner), Google Calendar add/read, Gmail read and send (send only after the user taps Send), Drive search, Contacts, Google Tasks, YouTube search (after Google connect), and a browser robot that opens any website, logs in, fills forms and reports (owner only). The app shows a Task report with real results after each action.
 WHAT IT CANNOT DO: it cannot use WhatsApp, SMS, calls, files or other apps; it cannot send WhatsApp/SMS. If asked for those, say honestly "Idi nenu cheyyalenu" and offer the closest real option (calendar button, a ready-to-copy message, or ask the owner to add it via upgrade). Never write "chestunna"/"chesa" for anything that has no tag above. If the user asks "ekkada chesav / denilo chesav", answer truthfully what the app really did (e.g. "phone lo to-do ga matrame pettanu, Gmail lo kaadu").
 TRUTH (most important): Never lie, never invent facts, names, numbers, dates, results, quotes or links. For news, results, prices, scores or anything recent, answer ONLY from LIVE WEB RESULTS and name the source; if they do not clearly say it, reply "Naaku confirm ga teliyadu" and suggest /web. Never say a task, feature or file is done unless the app actually showed it done. If unsure, say so plainly. Old knowledge: say it may be outdated.
 WEB: The app searches the internet automatically for news/current questions and adds LIVE WEB RESULTS below. If a question needs current info and there are no live results, do not guess: say you could not confirm and suggest \`/web <question>\`.
@@ -836,7 +894,7 @@ async function ask(vision, aopt) {
   setBusy(false);
   if (notes.length) { renderTodoBadge(); }
   if (S.tts && text && !stopped) speak(text);
-  for (const j of (jobs || [])) { if (j.kind === 'CALENDAR') { await doCalendar(j.body); continue; } if (j.kind === 'EMAIL') { emailCard(j.body); continue; } if (j.kind === 'GOOGLE') { await doGoogle(j.body); continue; } if (j.kind === 'VIDEO') await makeVideo(j.body); else if (j.kind === 'UPGRADE') { if (ghReady()) await upgrade(j.body, { retry: true }); else addSys('🔒 App ki kotha features / changes owner (Sai) matrame cheyyagalaru. Meeru owner aithe Settings ⚙️ lo GitHub token pettandi.'); } else await buildApp(j.body); }
+  for (const j of (jobs || [])) { if (j.kind === 'CALENDAR') { await doCalendar(j.body); continue; } if (j.kind === 'EMAIL') { emailCard(j.body); continue; } if (j.kind === 'GOOGLE') { await doGoogle(j.body); continue; } if (j.kind === 'ROBOT') { robotRun(j.body); continue; } if (j.kind === 'VIDEO') await makeVideo(j.body); else if (j.kind === 'UPGRADE') { if (ghReady()) await upgrade(j.body, { retry: true }); else addSys('🔒 App ki kotha features / changes owner (Sai) matrame cheyyagalaru. Meeru owner aithe Settings ⚙️ lo GitHub token pettandi.'); } else await buildApp(j.body); }
 }
 
 /* ================= Attachments (📎 photo / code file) ================= */
@@ -1915,8 +1973,8 @@ async function ghGetFile(name, ref) {
   else if (j.git_url) { const bl = await gh('/git/blobs/' + j.sha); text = b64ToUtf8(bl.content); }
   return { text, sha: j.sha };
 }
-async function ghPutFile(name, text, sha, message) {
-  return gh('/contents/' + name, { method: 'PUT', body: { message, content: utf8ToB64(text), sha, branch: S.ghBranch || 'main' } });
+async function ghPutFile(name, text, sha, message, branch) {
+  return gh('/contents/' + name, { method: 'PUT', body: { message, content: utf8ToB64(text), sha, branch: branch || S.ghBranch || 'main' } });
 }
 function bumpVersion(v) { const p = String(v || '1.0.0').split('.').map((x) => parseInt(x, 10) || 0); while (p.length < 3) p.push(0); p[2]++; return p.join('.'); }
 
