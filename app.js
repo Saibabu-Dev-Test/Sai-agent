@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   groqModels: 'openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b',
   geminiModel: 'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite',
   orModel: 'openrouter/free',
-  usePollinations: true, autoWeb: true, autoUpgrade: true, autoFix: true, usePuter: true, puterUser: '', useHF: true, hfToken: '', hfSpace: '', xUrl: '', xKey: '', xModel: '',
+  usePollinations: true, autoWeb: true, autoUpgrade: true, autoFix: true, usePuter: true, puterUser: '', cloudSync: true, cloudAsked: false, useHF: true, hfToken: '', hfSpace: '', xUrl: '', xKey: '', xModel: '',
   theme: 'dark', voiceLang: 'te-IN', tts: false,
   ghToken: '', ghOwner: 'Saibabu-Dev-Test', ghRepo: 'Sai-agent', ghBranch: 'main',
   setupDone: false
@@ -86,9 +86,11 @@ function validateState() {
 }
 validateState();
 const saveSettings = () => store.set(K.settings, S);
-const saveChat = () => { if (chat.length > 200) chat = chat.slice(-200); store.set(K.chat, chat.map((m) => { if (!m._full) return m; const c = Object.assign({}, m); delete c._full; return c; })); };
-const saveMem = () => store.set(K.mem, memory);
-const saveTodos = () => store.set(K.todos, todos);
+const cleanChat = () => chat.map((m) => { if (!m._full) return m; const c = Object.assign({}, m); delete c._full; return c; });
+function touchLocal() { try { localStorage.setItem('sai_local_t', String(now())); } catch (_) {} try { cloudSaveSoon(); } catch (_) {} }
+const saveChat = () => { if (chat.length > 200) chat = chat.slice(-200); store.set(K.chat, cleanChat()); touchLocal(); };
+const saveMem = () => { store.set(K.mem, memory); touchLocal(); };
+const saveTodos = () => { store.set(K.todos, todos); touchLocal(); };
 const saveProv = () => store.set(K.prov, provStats);
 
 /* ================= Global error catcher + UI auto-recover ================= */
@@ -942,6 +944,73 @@ async function puterSignIn() {
   S.usePuter = true; S.puterUser = u || 'connected'; saveSettings();
   return u;
 }
+/* ================= Cloud login + auto chat save (Puter free account) ================= */
+const CLOUD_FILE = 'sai_agent_cloud.json';
+let cloudTimer = null, cloudBusy = false;
+function cloudBtn(state) { const b = document.getElementById('bCloud'); if (!b) return; b.textContent = S.puterUser ? (state || '☁️') : '👤'; b.title = S.puterUser ? 'Login: ' + S.puterUser + ' (chats auto save)' : 'Login – chats cloud lo auto save'; }
+function cloudSaveSoon() { if (PREVIEW || LKG_MODE || !S.puterUser || S.cloudSync === false) return; clearTimeout(cloudTimer); cloudTimer = setTimeout(() => { cloudSave(); }, 4000); }
+async function cloudSave() {
+  if (cloudBusy) { cloudSaveSoon(); return false; }
+  const p = await puterReady(); if (!p) return false;
+  cloudBusy = true; cloudBtn('⏳');
+  try {
+    const t = parseInt(localStorage.getItem('sai_local_t') || String(now()), 10);
+    const data = { v: 1, t, user: S.puterUser, chat: cleanChat(), memory, todos, settings: S };
+    await p.fs.write(CLOUD_FILE, JSON.stringify(data), { overwrite: true, createMissingParents: true });
+    localStorage.setItem('sai_cloud_t', String(t)); cloudBtn('☁️'); return true;
+  } catch (e) { logHealth('warn', 'Cloud save fail: ' + (e && (e.message || e.code) || e)); cloudBtn('⚠️'); return false; }
+  finally { cloudBusy = false; }
+}
+async function cloudRead(p) {
+  try { const b = await p.fs.read(CLOUD_FILE); const txt = typeof b === 'string' ? b : await b.text(); const d = JSON.parse(txt); return d && Array.isArray(d.chat) ? d : null; }
+  catch (e) { const m = String(e && (e.message || e.code) || e); if (!/exist|not.?found|404/i.test(m)) logHealth('warn', 'Cloud read fail: ' + m); return null; }
+}
+async function cloudSync(showMsg) {
+  const p = await puterReady(); if (!p) { if (showMsg) addSys('👤 Login avvaledu. Top lo 👤 tap cheyyandi leda `/login`.'); return; }
+  const d = await cloudRead(p);
+  const localT = parseInt(localStorage.getItem('sai_local_t') || '0', 10);
+  if (d && d.t > localT) {
+    chat = d.chat; memory = Array.isArray(d.memory) ? d.memory : memory; todos = Array.isArray(d.todos) ? d.todos : todos;
+    if (d.settings && typeof d.settings === 'object') for (const k of ['groqKey', 'geminiKey', 'orKey', 'hfToken', 'ghToken', 'xUrl', 'xKey', 'xModel']) if (!S[k] && d.settings[k]) S[k] = d.settings[k];
+    validateState();
+    store.set(K.chat, cleanChat()); store.set(K.mem, memory); store.set(K.todos, todos); saveSettings();
+    localStorage.setItem('sai_local_t', String(d.t)); localStorage.setItem('sai_cloud_t', String(d.t));
+    renderAll(); cloudBtn('☁️');
+    if (showMsg !== false) toast('☁️ Cloud nundi chats vachayi (' + d.chat.length + ')', 3000);
+  } else {
+    const ok = await cloudSave();
+    if (showMsg) addSys(ok ? '☁️ Chats cloud lo save ayyayi (' + chat.length + ').' : '⚠️ Cloud save avvaledu, `/health` chudandi. Phone lo chats safe ga unnayi.');
+  }
+}
+async function cloudLogin() {
+  if (S.puterUser) { await cloudSync(true); return; }
+  try {
+    const u = await puterSignIn(); S.cloudSync = true; saveSettings(); cloudBtn();
+    addSys('✅ Login ayyindi: **' + esc(u || S.puterUser) + '**. Ippati nundi chats auto ga cloud lo save. Next time app open chesthe auto login.');
+    await cloudSync(false);
+  } catch (e) { addSys('⚠️ Login avvaledu: ' + esc(e && (e.message || e.code) || 'cancel') + '. Malli 👤 tap cheyyandi.'); }
+}
+async function cloudLogout() {
+  if (!confirm('Logout cheyyala? Chats ee phone lo untayi, cloud save aagipotundi.')) return;
+  try { await cloudSave(); } catch (_) {}
+  try { const p = await loadPuter(); p.auth.signOut(); } catch (_) {}
+  S.puterUser = ''; S.cloudSync = false; saveSettings(); cloudBtn(); addSys('👋 Logout ayyindi. Malli `/login`.');
+}
+function cloudBoot() {
+  const h = document.querySelector('header'), set = document.getElementById('bSet');
+  if (h && !document.getElementById('bCloud')) { const b = document.createElement('button'); b.className = 'ib'; b.id = 'bCloud'; b.onclick = () => { if (S.puterUser) { toast('☁️ ' + S.puterUser + ' – sync avthondi… (logout: /logout)', 2500); cloudSync(true); } else cloudLogin(); }; h.insertBefore(b, set || null); }
+  cloudBtn();
+  if (PREVIEW || LKG_MODE) return;
+  if (S.puterUser) {
+    // auto login: Puter keeps the session; just check and sync
+    loadPuter().then((p) => { if (p.auth.isSignedIn()) { cloudSync(false); } else { S.puterUser = ''; saveSettings(); cloudBtn(); addSys('👤 Login expire ayyindi. 👤 tap chesi malli login avvandi – chats cloud nundi vastayi.'); } }).catch((e) => logHealth('warn', 'Puter load: ' + e.message));
+  } else if (!S.cloudAsked && S.setupDone) {
+    S.cloudAsked = true; saveSettings();
+    setTimeout(() => addSys('👤 **Login** cheste chats auto ga cloud lo save, phone marchina vastayi. Free (Puter account). Top lo 👤 tap cheyyandi leda `/login`.'), 2500);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.puterUser && S.cloudSync !== false) { clearTimeout(cloudTimer); cloudSave(); } });
+}
+
 async function puterChat(messages, onToken) {
   const p = await puterReady(); if (!p) throw new HttpError(401, 'Puter connect avvaledu');
   const msgs = messages.map((m) => ({ role: m.role, content: typeof m.content === 'string' ? m.content : m.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') }));
@@ -1099,6 +1168,7 @@ function openApps() {
 /* ================= Commands ================= */
 const HELP = `**Commands**
 - \`/plugin list\` – auto ga add chesina features (off/on/del)
+- \`/login\` · \`/logout\` · \`/sync\` – login cheste chats auto cloud save
 - Just cheppandi: "nee lo X feature add cheyyi" → nannu nene upgrade chesukoni, test chesi, auto ga update avtanu (Settings lo GitHub token + Gemini key kavali)
 - \`/web <question>\` – internet lo live ga vetiki cheptundi (news, results, prices). Auto ga kuda chestundi
 - \`/news <topic>\` – latest news (topic lekapothe AP/India top news)
@@ -1149,6 +1219,9 @@ async function command(text) {
     case '/upgrade': await upgrade(arg); return true;
     case '/plugin': case '/plugins': case '/features': await pluginCmd(arg); return true;
     case '/rollback': await rollback(); return true;
+    case '/login': await cloudLogin(); return true;
+    case '/logout': await cloudLogout(); return true;
+    case '/sync': await cloudSync(true); return true;
     default: return false; // unknown -> send to AI as normal text
   }
 }
@@ -1878,6 +1951,7 @@ function init() {
   // boot OK -> reset watchdog counter
   if (!PREVIEW && !LKG_MODE) localStorage.setItem('sai_boot_fails', '0');
   window.__SAI_BOOTED = true;
+  try { cloudBoot(); } catch (e) { logHealth('warn', 'cloud: ' + e.message); }
   setTimeout(() => { loadPlugins().catch((e) => logHealth('warn', 'plugins: ' + e.message)); }, 300);
   if (!/preview=1/.test(location.search)) setTimeout(showAfterUpgrade, 800);
 }
