@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   groqModels: 'openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b',
   geminiModel: 'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite',
   orModel: 'openrouter/free',
-  usePollinations: true, autoWeb: true, autoUpgrade: true, autoFix: true, usePuter: true, puterUser: '', cloudSync: true, cloudAsked: false, lang: 'auto', deepResearch: true, useHF: true, hfToken: '', hfSpace: '', gClientId: '', xUrl: '', xKey: '', xModel: '',
+  usePollinations: true, autoWeb: true, autoUpgrade: true, autoFix: true, usePuter: true, puterUser: '', cloudSync: true, cloudAsked: false, lang: 'auto', deepResearch: true, useHF: true, hfToken: '', hfSpace: '', gClientId: '113138402554-jils5euk4mqhl39bq9gauq9nu4624v9r.apps.googleusercontent.com', xUrl: '', xKey: '', xModel: '',
   theme: 'dark', voiceLang: 'te-IN', tts: false,
   ghToken: '', ghOwner: 'Saibabu-Dev-Test', ghRepo: 'Sai-agent', ghBranch: 'main',
   setupDone: false
@@ -65,6 +65,7 @@ try { healthLog = JSON.parse(localStorage.getItem(K.health) || '[]'); if (!Array
 
 /* ================= State ================= */
 let S = Object.assign({}, DEFAULT_SETTINGS, store.get(K.settings, {}));
+if (!S.gClientId) S.gClientId = DEFAULT_SETTINGS.gClientId;
 // migrate: gemini-2.5-* retired on 2026-12-01
 if (!S.geminiModel || /gemini-2\.5/.test(S.geminiModel)) S.geminiModel = DEFAULT_SETTINGS.geminiModel;
 if (!S.ghOwner) S.ghOwner = DEFAULT_SETTINGS.ghOwner;
