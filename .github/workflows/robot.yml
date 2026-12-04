@@ -1,0 +1,25 @@
+name: robot
+on:
+  push:
+    branches: [robot]
+    paths: ['robot/in/*.json']
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: robot, fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q playwright==1.49.1 cryptography >/dev/null
+      - name: Run tasks
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for f in $(git diff --name-only --diff-filter=A ${{ github.event.before }} ${{ github.sha }} -- robot/in/ 2>/dev/null || ls robot/in/*.json); do
+            id=$(basename "$f" .json)
+            python robot/robot.py "$id" || echo "task failed"
+          done
