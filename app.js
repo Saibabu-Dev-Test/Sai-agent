@@ -769,6 +769,7 @@ function bubble(m) {
   (m.images || []).forEach((u) => addImg(d, u, !m.t || now() - m.t < 15 * 60000));
   if (m.role === 'assistant' && m.via) { const mt = document.createElement('div'); mt.className = 'meta'; mt.textContent = m.via; d.appendChild(mt); }
   d._m = m;
+  try { (typeof PLUG !== 'undefined' ? PLUG.hooks.bubble : []).forEach((fn) => { try { fn(d, m); } catch (_) {} }); } catch (_) {}
   return d;
 }
 function addImg(d, u, fresh) {
@@ -2090,7 +2091,7 @@ function diffHtml(hunks) {
 /* ================= Plugins: safe self-upgrade =================
    New features are small files in plugins/ (listed in plugins.json). The core app.js is never touched,
    so a bad feature can never break the app: it is caught, switched off and fixed. */
-const PLUG = { cmds: {}, hooks: { reply: [], send: [] }, loaded: {}, list: [] };
+const PLUG = { cmds: {}, hooks: { reply: [], send: [], bubble: [] }, loaded: {}, list: [] };
 function plugApi(name) {
   const ns = 'sai_p_' + name + '_';
   return {
@@ -2102,6 +2103,8 @@ function plugApi(name) {
     ask: async (prompt, system) => { const r = await callLLM([{ role: 'system', content: system || 'You are a helpful assistant. Reply in simple Tenglish.' }, { role: 'user', content: String(prompt) }], null, null, { timeoutMs: 60000 }); return stripThink(r.text); },
     get: (k, d) => store.get(ns + k, d), set: (k, v) => store.set(ns + k, v),
     onReply: (fn) => PLUG.hooks.reply.push(fn), onSend: (fn) => PLUG.hooks.send.push(fn),
+    onMessage: (fn) => { PLUG.hooks.bubble.push(fn); document.querySelectorAll('#msgs .msg').forEach((el) => { if (el._m) { try { fn(el, el._m); } catch (_) {} } }); },
+    messages: () => chat, saveChat: () => saveChat(), rerender: () => renderChat(), input: () => $('#inp'), send: (t) => send(t),
     sheet: (title, html, onMount) => openSheet(head(esc(title)) + html, onMount),
     md: (t) => md(t), esc: (t) => esc(t), $: (q) => document.querySelector(q), $$: (q) => Array.from(document.querySelectorAll(q)),
     permission: async (kind) => { try { if (kind === 'notifications') return (await Notification.requestPermission()) === 'granted'; if (kind === 'location') return await new Promise((ok) => navigator.geolocation.getCurrentPosition(() => ok(true), () => ok(false))); if (kind === 'mic' || kind === 'camera') { const st = await navigator.mediaDevices.getUserMedia(kind === 'mic' ? { audio: true } : { video: true }); st.getTracks().forEach((t) => t.stop()); return true; } } catch (_) {} return false; },
@@ -2119,6 +2122,10 @@ SA.onReply(fn(text))  SA.onSend(fn(text))             // hooks after AI reply / 
 SA.sheet(title, html, onMount(panelEl))               // open a bottom sheet with your html
 SA.image(prompt) -> image url  SA.md(text) SA.esc(text) SA.$(css) SA.$$(css) SA.settings()
 SA.permission('notifications'|'location'|'mic'|'camera') -> Promise<bool>  // ask the phone for access when the feature needs it
+SA.onMessage(fn(el, msg))                             // runs for EVERY chat bubble (old and new). msg = {role:'user'|'assistant'|'sys', content, t}
+SA.messages() -> chat array (live)  SA.saveChat()  SA.rerender()  SA.input() -> textarea  SA.send(text)
+REAL APP MAP (use these exact selectors, never guess others): header = top bar; #msgs = chat list; each bubble is div.msg with class user / bot / sys and el._m = its message object; #inp = text box; #send = send button; #composer = bottom bar.
+BUILT IN ALREADY (do not rebuild): tap a message -> Copy / Translate / Edit / Delete bar; code block copy/run buttons; theme; settings; health.
 Use fetch() for free no-key public APIs (CORS-enabled). Never ask for or store passwords.`;
 function runPlugin(p, code) {
   const fn = new Function('SA', '"use strict";\n' + code + '\n//# sourceURL=plugin-' + p.name + '.js');
@@ -2156,6 +2163,7 @@ async function upgradePlugin(what, auto) {
     const existing = list.map((p) => '- ' + p.name + ': ' + (p.desc || '')).join('\n') || '(none)';
     const sys = 'You write ONE small plugin for "Sai Agent", a mobile chat PWA (dark UI, Telugu-English users). ' + PLUG_DOC +
       '\nRules: the code runs once at app start with SA in scope; register commands/buttons/css/hooks; wrap async work in try/catch and show friendly Tenglish errors with SA.say; keep it under 250 lines; must work on Android Chrome; no external scripts; no top-level await; no import/export. ' +
+      '\nBUILD EXACTLY WHAT THE USER ASKED, NOTHING EXTRA: no extra buttons, no extra header icons, no extra commands, no toasts or chat messages they did not ask for. Put UI exactly where they said (e.g. "on the message" = on that bubble, not the top bar). ' +
       '\nTHINK FIRST about the user\'s REAL goal (e.g. "stop a popup" means the popup must never appear, NOT show a message about it). Do not add toasts/chat messages that only claim something is done. ' +
       'If an existing plugin already tries the same thing, use THAT plugin\'s NAME (it will be replaced) instead of making a duplicate; if the user says it still does not work, that approach failed, so use a different real fix. ' +
       'A plugin runs AFTER the page loads, so it CANNOT change things the browser decides at load time (Chrome translate popup, page language, app icon/name, install banner, service worker), and it cannot control the phone outside the browser. For those, output only:\nCANNOT: short honest reason (Tenglish)\n' +
@@ -2286,6 +2294,7 @@ async function upgrade(what, auto) {
     const lines = cur.text.split('\n').length;
     if (!(auto && auto.quiet)) addSys('📄 app.js (' + lines + ' lines) vachindi. AI ki change adugutunna… (1-2 min pattochu)');
     const sys = 'You are an expert JavaScript engineer editing a single-file vanilla JS PWA (app.js). No libraries, no build step. ' +
+      'Change ONLY what the user asked, nothing extra (no new buttons, messages or features they did not ask for). Real DOM: header top bar, #msgs chat list, div.msg.user/.bot/.sys bubbles (el._m = message object, chat = array, saveChat()), #inp text box, #send button. ' +
       'Return ONLY edit blocks in this exact format, as many as needed, nothing else (no prose before or after):\n' +
       '<<<<<<< SEARCH\n<exact existing lines copied from app.js>\n=======\n<new lines>\n>>>>>>> REPLACE\n' +
       'Rules: SEARCH text must match the file exactly (including indentation) and be unique; keep blocks small; keep all existing features and the self-heal/self-update code working; ' +
