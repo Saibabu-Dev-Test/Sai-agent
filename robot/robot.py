@@ -38,7 +38,6 @@ def llm(keys, messages):
     if keys.get('groq'): provs += [('https://api.groq.com/openai/v1/chat/completions', keys['groq'], m) for m in ('openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b')]
     if keys.get('gemini'): provs.append(('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', keys['gemini'], 'gemini-2.5-flash'))
     if keys.get('openrouter'): provs.append(('https://openrouter.ai/api/v1/chat/completions', keys['openrouter'], 'openai/gpt-oss-20b:free'))
-    provs.append(('https://text.pollinations.ai/openai', '', 'openai'))
     last = ''
     for url, key, model in provs:
         try:
