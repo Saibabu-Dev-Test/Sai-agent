@@ -1582,7 +1582,29 @@ async function makeVideo(idea, img) {
     card.remove();
     addSys(/insufficient/i.test(err) ? '💡 Puter free credits ee nela aipoyayi – free slideshow video chestunna.' : '⚠️ AI video avvaledu (' + err.trim().slice(0, 120) + ') – free slideshow video chestunna.');
   }
-  addSys('🎬 Real AI video ippudu avvaledu – free GPU ee roju busy/limit. Repu malli try cheyyandi' + (S.hfToken ? '.' : ', leda Settings lo free HF token pedithe ekkuva videos vastayi.'));
+  if (S.hfToken) { addSys('🎬 Real AI video ippudu avvaledu – free GPU ee roju busy/limit. Repu malli try cheyyandi.'); return; }
+  hfTokenFlow(idea, img);
+}
+/* free HF token: opens HF page, user taps Create + Copy, app reads it from clipboard by itself, saves, and retries the video */
+function hfTokenFlow(idea, img) {
+  const card = document.createElement('div'); card.className = 'msg sys';
+  card.innerHTML = '🎬 Free GPU limit aipoyindi. Free HF token tho ekkuva videos vastayi.<br><button class="btn pri">🔑 Free token teesuko (auto)</button>';
+  msgsEl().appendChild(card); scrollDown();
+  card.querySelector('button').onclick = () => {
+    window.open('https://huggingface.co/settings/tokens/new?tokenType=read&tokenName=sai-agent', '_blank');
+    toast('Create token → Copy nokkandi, tarvata app ki tirigi randi');
+    const grab = async () => {
+      if (document.visibilityState !== 'visible') return;
+      let t = ''; try { t = (await navigator.clipboard.readText() || '').trim(); } catch (_) {}
+      if (/^hf_[A-Za-z0-9]{20,}$/.test(t)) {
+        document.removeEventListener('visibilitychange', grab); window.removeEventListener('focus', grab);
+        S.hfToken = t; saveSettings(); card.innerHTML = '✅ HF token save ayyindi. Video malli chestunna…';
+        try { await navigator.clipboard.writeText(''); } catch (_) {}
+        makeVideo(idea, img);
+      }
+    };
+    document.addEventListener('visibilitychange', grab); window.addEventListener('focus', grab);
+  };
 }
 async function puterPublish(app) {
   const p = await puterReady(); if (!p) throw new Error('Settings lo Puter connect cheyyandi (free) leda GitHub token pettandi');
