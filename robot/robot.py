@@ -53,7 +53,7 @@ def llm(keys, messages, shot=None):
             t = j['choices'][0]['message'].get('content') or ''
             if t.strip(): return t, model
         except Exception as e: last = str(e)[:120]
-    raise RuntimeError('All AI failed: ' + last)
+    raise RuntimeError(('All AI failed: ' + last) if last else 'AI key ledu – Settings lo free Groq leda Gemini key pettandi')
 
 SNAP_JS = r"""() => {
   const out = []; let i = 0;
