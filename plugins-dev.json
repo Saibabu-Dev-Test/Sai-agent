@@ -16,5 +16,14 @@
     "ver": "1796356434897",
     "on": true,
     "t": "2026-12-04T03:53:56.727Z"
+  },
+  {
+    "name": "notranslate-meta",
+    "file": "notranslate-meta.js",
+    "desc": "adds google notranslate meta tag to stop translate popup (Tenglish)",
+    "use": "automatically works on start, or toggle with “/notranslate” command or 🌐 button",
+    "ver": "1796356784665",
+    "on": true,
+    "t": "2026-12-04T03:59:46.888Z"
   }
 ]
