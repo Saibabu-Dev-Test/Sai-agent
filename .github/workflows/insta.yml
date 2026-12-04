@@ -1,6 +1,6 @@
 name: insta-daily
 on:
-  schedule: [{ cron: '30 6 * * *' }]   # daily 12:00 IST
+  schedule: [{ cron: '30 3,6,9,12,15 * * *' }]   # 5 a day: 9AM 12PM 3PM 6PM 9PM IST
   workflow_dispatch:
 jobs:
   post:
