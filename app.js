@@ -195,11 +195,11 @@ function md(text) {
 }
 
 /* ================= Tags: [REMEMBER: ] [TODO: | ] [IMAGE: ] ================= */
-const TAG_RE = /\[(REMEMBER|TODO|CALENDAR|EMAIL|GOOGLE|ROBOT|IMAGE|PHOTO|VIDEO|APP|UPGRADE)\s*:\s*([^\]]*)\]/gi;
+const TAG_RE = /\[(REMEMBER|TODO|CALENDAR|EMAIL|GOOGLE|ROBOT|FREECHECK|IMAGE|PHOTO|VIDEO|APP|UPGRADE)\s*:\s*([^\]]*)\]/gi;
 function stripThink(t) { return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ''); }
 function visibleText(t) {
   // hide complete tags and a half-written tag at the end while streaming
-  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|C|CA|CAL|CALE|CALEN|CALEND|CALENDA|CALENDAR|E|EM|EMA|EMAI|EMAIL|G|GO|GOO|GOOG|GOOGL|GOOGLE|RO|ROB|ROBO|ROBOT|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP|U|UP|UPG|UPGR|UPGRA|UPGRAD|UPGRADE)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
+  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|C|CA|CAL|CALE|CALEN|CALEND|CALENDA|CALENDAR|E|EM|EMA|EMAI|EMAIL|G|GO|GOO|GOOG|GOOGL|GOOGLE|RO|ROB|ROBO|ROBOT|F|FR|FRE|FREE|FREEC|FREECH|FREECHE|FREECHEC|FREECHECK|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP|U|UP|UPG|UPGR|UPGRA|UPGRAD|UPGRADE)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 function imgSize(prompt) {
   const t = String(prompt).toLowerCase();
@@ -280,7 +280,7 @@ function processTags(raw) {
       if (dup) { notes.push('ℹ️ Ee to-do already undi: ' + (txt || body) + ' – malli add cheyyaledu.'); continue; }
       todos.push({ id: now() + Math.random(), text: txt || body, due, done: false, notified: false, t: now() });
       notes.push('✅ To-do add chesa: ' + (txt || body) + (due ? ' (⏰ ' + fmtTime(due) + ')' : ''));
-    } else if (kind === 'CALENDAR' || kind === 'EMAIL' || kind === 'GOOGLE' || kind === 'ROBOT') {
+    } else if (kind === 'CALENDAR' || kind === 'EMAIL' || kind === 'GOOGLE' || kind === 'ROBOT' || kind === 'FREECHECK') {
       jobs.push({ kind, body });
     } else if (kind === 'IMAGE') {
       images.push(imgUrl(body));
@@ -483,6 +483,7 @@ SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own li
 - [EMAIL: to@address | subject | body] -> when the user asks to send/write an email. The app shows the draft and sends from their Gmail only after they tap Send. Never say it is sent. If you don't know the address, ask for it.
 - [GOOGLE: action | query] -> use the user's own Google account. actions: mail (search Gmail, query in Gmail search syntax e.g. "is:unread" or "from:amazon"), events (upcoming calendar events), drive (search Drive files), contacts (find a contact's phone/email), tasks (list Google Tasks), addtask (query "title; YYYY-MM-DDTHH:MM"), youtube (search videos). Reply one short line like "Mee Gmail chustunna" plus the tag; the app fetches real data and answers. Never guess the content.
 - [ROBOT: full task in English with every detail (site, names, dates, what to report)] -> when the task needs a real web browser on other websites: checking a site, filling a form, logging in to a site, booking/ordering (it asks approval before paying), comparing prices on a site, downloading info. A robot browser does it and asks the user for logins/OTP/approval. Reply one short line like "Browser robot ni pamputunna" plus the tag. Never claim the result yourself.
+- [FREECHECK: now] -> when the user asks whether everything is still free / working, or to check services. Sai Agent tests every free AI, GitHub and Google setup itself and reports. It also runs automatically once a month.
 - [PHOTO: exact name in English] -> when the user wants a picture of a REAL existing person, place, building, animal or thing (e.g. "narendra modi image", "taj mahal photo", "chiranjeevi pic"). The app shows the real photo from Wikipedia. Use the full proper name (e.g. Narendra Modi). Do not use IMAGE for real people.
 - [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create/imagine a NEW AI image (art, scenes, ideas, cartoons).
 - [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
@@ -516,6 +517,25 @@ function providers() {
   if (S.usePollinations !== false) list.push({ id: 'pollinations', name: 'Pollinations (no key)', url: 'https://text.pollinations.ai/openai', key: '', model: 'openai', stream: false, vision: true });
   return list;
 }
+/* Monthly free check: Sai Agent itself tests every free service and reports. Nothing here can cost money. */
+async function freeCheck(manual) {
+  const rows = [];
+  for (const p of providers()) {
+    if (!p.url) continue;
+    try {
+      const h = { 'Content-Type': 'application/json', ...(p.key ? { Authorization: 'Bearer ' + p.key } : {}), ...(p.extraHeaders || {}) };
+      const r = await fetch(p.url, { method: 'POST', headers: h, signal: AbortSignal.timeout(25000), body: JSON.stringify({ model: p.model, messages: [{ role: 'user', content: 'Say ok' }], max_tokens: 5 }) });
+      rows.push([r.ok, p.name + ' (' + p.model + ')' + (r.ok ? ' free ga pani chestundi' : ' pani cheyyatledu (' + r.status + (r.status === 402 ? ', ippudu paid – vaadanu' : '') + ')')]);
+      if (r.status === 402 && p.id === 'pollinations') { S.usePollinations = false; saveSettings(); }
+    } catch (e) { rows.push([false, p.name + ': ' + e.message]); }
+  }
+  if (!rows.some((r) => r[0])) rows.push([false, 'Okka AI kuda pani cheyyatledu – ☰ → Settings lo kotha free key (Groq / Gemini) pettandi']);
+  if (ghReady()) { try { await gh(''); rows.push([true, 'GitHub (save, upgrade, robot) free ga pani chestundi']); } catch (e) { rows.push([false, 'GitHub: ' + e.message]); } }
+  rows.push([!!S.gClientId, S.gClientId ? 'Google connect setup undi (free, billing ledu)' : 'Google connect setup ledu']);
+  store.set('sai_freecheck_t', now());
+  report('Free check' + (manual ? '' : ' (prathi nela automatic)'), rows);
+}
+
 const statKey = (p) => p.id + '|' + p.model;
 function stat(p) { const k = statKey(p); if (!provStats[k]) provStats[k] = { ok: 0, fail: 0, failUntil: 0, lastErr: '', lastMs: 0, lastOk: 0 }; return provStats[k]; }
 function healthScore(st) { const n = st.ok + st.fail; return n ? Math.round((st.ok / n) * 100) : null; }
@@ -894,7 +914,7 @@ async function ask(vision, aopt) {
   setBusy(false);
   if (notes.length) { renderTodoBadge(); }
   if (S.tts && text && !stopped) speak(text);
-  for (const j of (jobs || [])) { if (j.kind === 'CALENDAR') { await doCalendar(j.body); continue; } if (j.kind === 'EMAIL') { emailCard(j.body); continue; } if (j.kind === 'GOOGLE') { await doGoogle(j.body); continue; } if (j.kind === 'ROBOT') { robotRun(j.body); continue; } if (j.kind === 'VIDEO') await makeVideo(j.body); else if (j.kind === 'UPGRADE') { if (ghReady()) await upgrade(j.body, { retry: true }); else addSys('🔒 App ki kotha features / changes owner (Sai) matrame cheyyagalaru. Meeru owner aithe Settings ⚙️ lo GitHub token pettandi.'); } else await buildApp(j.body); }
+  for (const j of (jobs || [])) { if (j.kind === 'CALENDAR') { await doCalendar(j.body); continue; } if (j.kind === 'EMAIL') { emailCard(j.body); continue; } if (j.kind === 'GOOGLE') { await doGoogle(j.body); continue; } if (j.kind === 'ROBOT') { robotRun(j.body); continue; } if (j.kind === 'FREECHECK') { await freeCheck(true); continue; } if (j.kind === 'VIDEO') await makeVideo(j.body); else if (j.kind === 'UPGRADE') { if (ghReady()) await upgrade(j.body, { retry: true }); else addSys('🔒 App ki kotha features / changes owner (Sai) matrame cheyyagalaru. Meeru owner aithe Settings ⚙️ lo GitHub token pettandi.'); } else await buildApp(j.body); }
 }
 
 /* ================= Attachments (📎 photo / code file) ================= */
@@ -2323,6 +2343,7 @@ function autoGrow() { const i = $('#inp'); i.style.height = 'auto'; i.style.heig
 function renderAll() { applyTheme(); renderChat(); renderTodoBadge(); updateDot(); showVer(); }
 
 function init() {
+  setTimeout(() => { if (now() - (store.get('sai_freecheck_t', 0) || 0) > 30 * 864e5) freeCheck(false).catch(() => {}); }, 9000);
   const ld = $('#loading'); if (ld) ld.remove();
   $('#send').onclick = () => send();
   $('#stop').onclick = () => { if (curAbort) curAbort.abort(); try { speechSynthesis.cancel(); } catch (_) {} };
