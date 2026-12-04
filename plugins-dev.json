@@ -25,5 +25,14 @@
     "ver": "1796356784665",
     "on": true,
     "t": "2026-12-04T03:59:46.888Z"
+  },
+  {
+    "name": "notranslate-toggle",
+    "file": "notranslate-toggle.js",
+    "desc": "Chrome translate popup ni block cheyadaniki meta tag inject cheyadam & toggle setting (Tenglish)",
+    "use": "top lo 🌐 button click chey or /notranslate toggle command use chey (Tenglish)",
+    "ver": "1796356941395",
+    "on": true,
+    "t": "2026-12-04T04:02:23.353Z"
   }
 ]
