@@ -36,7 +36,7 @@ def ub64(x): return base64.b64decode(x)
 def llm(keys, messages, shot=None):
     provs = []
     if keys.get('gemini'): provs.append(('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', keys['gemini'], 'gemini-2.5-flash', True))
-    if keys.get('groq'): provs.append(('https://api.groq.com/openai/v1/chat/completions', keys['groq'], 'meta-llama/llama-4-scout-17b-16e-instruct', True))
+    if keys.get('groq'): provs.append(('https://api.groq.com/openai/v1/chat/completions', keys['groq'], 'qwen/qwen3.8-27b', True))
     if keys.get('groq'): provs += [('https://api.groq.com/openai/v1/chat/completions', keys['groq'], m, False) for m in ('openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b')]
     if keys.get('openrouter'): provs.append(('https://openrouter.ai/api/v1/chat/completions', keys['openrouter'], 'openai/gpt-oss-20b:free', False))
     last = ''
