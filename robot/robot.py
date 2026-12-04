@@ -33,17 +33,22 @@ def put(path, obj):
 def b64(x): return base64.b64encode(x).decode()
 def ub64(x): return base64.b64decode(x)
 
-def llm(keys, messages):
+def llm(keys, messages, shot=None):
     provs = []
-    if keys.get('groq'): provs += [('https://api.groq.com/openai/v1/chat/completions', keys['groq'], m) for m in ('openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b')]
-    if keys.get('gemini'): provs.append(('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', keys['gemini'], 'gemini-2.5-flash'))
-    if keys.get('openrouter'): provs.append(('https://openrouter.ai/api/v1/chat/completions', keys['openrouter'], 'openai/gpt-oss-20b:free'))
+    if keys.get('gemini'): provs.append(('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', keys['gemini'], 'gemini-2.5-flash', True))
+    if keys.get('groq'): provs.append(('https://api.groq.com/openai/v1/chat/completions', keys['groq'], 'meta-llama/llama-4-scout-17b-16e-instruct', True))
+    if keys.get('groq'): provs += [('https://api.groq.com/openai/v1/chat/completions', keys['groq'], m, False) for m in ('openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b')]
+    if keys.get('openrouter'): provs.append(('https://openrouter.ai/api/v1/chat/completions', keys['openrouter'], 'openai/gpt-oss-20b:free', False))
     last = ''
-    for url, key, model in provs:
+    for url, key, model, vis in provs:
         try:
+            msgs = messages
+            if vis and shot:
+                last = messages[-1]
+                msgs = messages[:-1] + [{'role': 'user', 'content': [{'type': 'text', 'text': last['content']}, {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + shot}}]}]
             h = {'Content-Type': 'application/json', 'User-Agent': 'sai-robot'}
             if key: h['Authorization'] = 'Bearer ' + key
-            req = urllib.request.Request(url, data=json.dumps({'model': model, 'messages': messages, 'temperature': 0.1, 'max_tokens': 1500}).encode(), headers=h)
+            req = urllib.request.Request(url, data=json.dumps({'model': model, 'messages': msgs, 'temperature': 0.1, 'max_tokens': 1500}).encode(), headers=h)
             with urllib.request.urlopen(req, timeout=90) as r: j = json.loads(r.read())
             t = j['choices'][0]['message'].get('content') or ''
             if t.strip(): return t, model
@@ -77,6 +82,8 @@ Each turn you get the page (url, title, visible text, numbered interactive eleme
 - Before any payment, purchase, booking, sending a message/email, posting, or deleting: ALWAYS ask for approval first with the exact details and price.
 - done: task finished; text = clear report for the user in simple Tenglish of exactly what you did and what you saw (numbers, names, links). Only claim what you actually saw on the page.
 - fail: cannot finish; text = honest reason in Tenglish and what the user can do.
+- Before done: look again at the current page (and the screenshot) and make sure the result is really there. If not, keep working.
+- If something is blocked (captcha, 'unusual traffic', login wall), try another site or way first; ask the user only when only they can help.
 Start by going to the most direct site/URL for the task. Use search engines (https://duckduckgo.com/?q=...) when you don't know the site. Close cookie/popups. Never invent results."""
 
 def main():
@@ -113,9 +120,10 @@ def main():
             except Exception: log.append('Old login data open kaaledu, kotha ga start.')
     ans_n = 0
     with sync_playwright() as pw:
-        br = pw.chromium.launch(channel=os.environ.get('ROBOT_CHANNEL', 'chrome') or None, headless=True, args=['--disable-blink-features=AutomationControlled'])
+        br = pw.chromium.launch(channel=os.environ.get('ROBOT_CHANNEL', 'chrome') or None, headless=os.environ.get('DISPLAY') is None, args=['--disable-blink-features=AutomationControlled'])
         ctx = br.new_context(storage_state=state_file, viewport={'width': 1280, 'height': 900}, locale='en-IN', timezone_id='Asia/Kolkata',
                              user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36')
+        ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});window.chrome=window.chrome||{runtime:{}};Object.defineProperty(navigator,'languages',{get:()=>['en-IN','en','te']});")
         page = ctx.new_page()
         ctx.on('page', lambda p: None)
         hist = [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': 'TASK: ' + task['task'] + '\nNow: ' + time.strftime('%Y-%m-%d %H:%M') + ' IST'}]
@@ -129,7 +137,9 @@ def main():
             except Exception: snap = {'url': page.url, 'title': '', 'els': '', 'text': ''}
             obs = 'STEP ' + str(step) + '\nURL: ' + snap['url'] + '\nTITLE: ' + snap['title'] + '\nTEXT:\n' + snap['text'] + '\nELEMENTS:\n' + snap['els']
             msgs = hist + [{'role': 'user', 'content': obs}]
-            try: out, model = llm(keys, msgs)
+            try: cur = b64(page.screenshot(type='jpeg', quality=45))
+            except Exception: cur = None
+            try: out, model = llm(keys, msgs, cur)
             except Exception as e: result = {'ok': False, 'text': 'AI pani cheyyaledu: ' + str(e)[:150]}; break
             m = re.search(r'\{[\s\S]*\}', out)
             try: a = json.loads(m.group(0)) if m else {}
@@ -176,6 +186,42 @@ def main():
                 hist.append({'role': 'user', 'content': 'ACTION ERROR: ' + str(e).split('\n')[0][:200]})
             if step % 3 == 0: status('running')
         if result is None: result = {'ok': False, 'text': '45 steps lo poorthi avvaledu. Task ni chinna parts ga cheppandi.'}
+        if not result.get('ok') and not task.get('_retried') and 'answer ivvaledu' not in result.get('text', '') and 'AI pani' not in result.get('text', ''):
+            task['_retried'] = True; log.append('Modati daari fail: ' + result['text'][:100] + ' – vere daarilo malli try chestunna.')
+            status('running')
+            hist = hist[:2] + [{'role': 'user', 'content': 'Your first attempt failed: ' + result['text'] + '. Try a DIFFERENT approach/site now. Do not repeat the same steps.'}]
+            result = None
+            for step in range(46, 76):
+                try: snap = page.evaluate(SNAP_JS)
+                except Exception: snap = {'url': page.url, 'title': '', 'els': '', 'text': ''}
+                try: cur = b64(page.screenshot(type='jpeg', quality=45))
+                except Exception: cur = None
+                obs = 'STEP ' + str(step) + '\nURL: ' + snap['url'] + '\nTITLE: ' + snap['title'] + '\nTEXT:\n' + snap['text'] + '\nELEMENTS:\n' + snap['els']
+                try: out, model = llm(keys, hist + [{'role': 'user', 'content': obs}], cur)
+                except Exception as e: result = {'ok': False, 'text': 'AI pani cheyyaledu: ' + str(e)[:150]}; break
+                m = re.search(r'\{[\s\S]*\}', out)
+                try: a = json.loads(m.group(0)) if m else {}
+                except Exception: a = {}
+                act = a.get('action', ''); log.append(str(step) + '. ' + (a.get('thought') or act)[:120])
+                hist.append({'role': 'user', 'content': 'STEP ' + str(step) + ' at ' + snap['url']}); hist.append({'role': 'assistant', 'content': json.dumps(a)})
+                if len(hist) > 40: hist = hist[:3] + hist[-36:]
+                try:
+                    el = page.locator('[data-sai="%s"]' % a.get('i')).first
+                    if act == 'goto': page.goto(a.get('url') or a.get('text'), timeout=30000)
+                    elif act == 'click': el.click(timeout=8000)
+                    elif act == 'type':
+                        el.fill(str(a.get('text', '')).replace('{{SECRET}}', task.get('_secret', '')), timeout=8000)
+                        if a.get('enter'): page.keyboard.press('Enter')
+                    elif act == 'press': page.keyboard.press(a.get('text') or 'Enter')
+                    elif act == 'select': el.select_option(label=a.get('text'), timeout=8000)
+                    elif act == 'scroll': page.mouse.wheel(0, -800 if a.get('text') == 'up' else 800)
+                    elif act == 'back': page.go_back()
+                    elif act in ('done', 'fail', 'ask'):
+                        result = {'ok': act == 'done', 'text': a.get('text', '') if act != 'ask' else 'Rendo daarilo mee help kavali: ' + a.get('text', '') + ' – malli task ivvandi, answer tho.'}; break
+                    time.sleep(1.2)
+                except Exception as e: hist.append({'role': 'user', 'content': 'ACTION ERROR: ' + str(e).split('\n')[0][:200]})
+                if step % 3 == 0: status('running')
+            if result is None: result = {'ok': False, 'text': 'Rendu daarullo kuda poorthi avvaledu. Task ni chinna parts ga cheppandi.'}
         try: shot = b64(page.screenshot(type='jpeg', quality=40))
         except Exception: shot = ''
         if vault_key:
