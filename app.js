@@ -195,11 +195,11 @@ function md(text) {
 }
 
 /* ================= Tags: [REMEMBER: ] [TODO: | ] [IMAGE: ] ================= */
-const TAG_RE = /\[(REMEMBER|TODO|CALENDAR|EMAIL|IMAGE|PHOTO|VIDEO|APP|UPGRADE)\s*:\s*([^\]]*)\]/gi;
+const TAG_RE = /\[(REMEMBER|TODO|CALENDAR|EMAIL|GOOGLE|IMAGE|PHOTO|VIDEO|APP|UPGRADE)\s*:\s*([^\]]*)\]/gi;
 function stripThink(t) { return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, ''); }
 function visibleText(t) {
   // hide complete tags and a half-written tag at the end while streaming
-  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|C|CA|CAL|CALE|CALEN|CALEND|CALENDA|CALENDAR|E|EM|EMA|EMAI|EMAIL|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP|U|UP|UPG|UPGR|UPGRA|UPGRAD|UPGRADE)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
+  return stripThink(t).replace(TAG_RE, '').replace(/\[(R|RE|REM|REME|REMEM|REMEMB|REMEMBE|REMEMBER|T|TO|TOD|TODO|C|CA|CAL|CALE|CALEN|CALEND|CALENDA|CALENDAR|E|EM|EMA|EMAI|EMAIL|G|GO|GOO|GOOG|GOOGL|GOOGLE|I|IM|IMA|IMAG|IMAGE|P|PH|PHO|PHOT|PHOTO|V|VI|VID|VIDE|VIDEO|A|AP|APP|U|UP|UPG|UPGR|UPGRA|UPGRAD|UPGRADE)(\s*:[^\]]*)?$/i, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 function imgSize(prompt) {
   const t = String(prompt).toLowerCase();
@@ -280,7 +280,7 @@ function processTags(raw) {
       if (dup) { notes.push('ℹ️ Ee to-do already undi: ' + (txt || body) + ' – malli add cheyyaledu.'); continue; }
       todos.push({ id: now() + Math.random(), text: txt || body, due, done: false, notified: false, t: now() });
       notes.push('✅ To-do add chesa: ' + (txt || body) + (due ? ' (⏰ ' + fmtTime(due) + ')' : ''));
-    } else if (kind === 'CALENDAR' || kind === 'EMAIL') {
+    } else if (kind === 'CALENDAR' || kind === 'EMAIL' || kind === 'GOOGLE') {
       jobs.push({ kind, body });
     } else if (kind === 'IMAGE') {
       images.push(imgUrl(body));
@@ -296,22 +296,22 @@ function processTags(raw) {
 
 /* ================= Real actions: Google Calendar + Gmail (free Google sign-in) =================
    Every action reports only what really happened (checked from Google's reply). */
-const GSCOPE = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.send';
+const GSCOPE = ['calendar.events', 'gmail.send', 'gmail.readonly', 'drive.readonly', 'contacts.readonly', 'tasks', 'youtube.readonly'].map((x) => 'https://www.googleapis.com/auth/' + x).join(' ');
 let gTok = store.get('sai_gtok', null), gClient = null;
-function gOk() { return gTok && gTok.exp > now() + 60000; }
+function gOk() { return gTok && gTok.exp > now() + 60000 && gTok.sc === GSCOPE; }
 function loadGis() { return window.google && google.accounts ? Promise.resolve() : new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.onload = ok; sc.onerror = () => no(new Error('Google script load kaaledu')); document.head.appendChild(sc); }); }
 async function gConnect() {   // must run from a tap
   if (!S.gClientId) throw new Error('Settings lo Google Client ID ledu');
   await loadGis();
   return new Promise((ok, no) => {
-    gClient = google.accounts.oauth2.initTokenClient({ client_id: S.gClientId, scope: GSCOPE, callback: (r) => { if (r.error) return no(new Error('Google: ' + r.error)); gTok = { t: r.access_token, exp: now() + (r.expires_in || 3600) * 1000 }; store.set('sai_gtok', gTok); ok(true); }, error_callback: (e) => no(new Error('Google login aagindi: ' + ((e && e.type) || ''))) });
+    gClient = google.accounts.oauth2.initTokenClient({ client_id: S.gClientId, scope: GSCOPE, callback: (r) => { if (r.error) return no(new Error('Google: ' + r.error)); gTok = { t: r.access_token, exp: now() + (r.expires_in || 3600) * 1000, sc: GSCOPE }; store.set('sai_gtok', gTok); ok(true); }, error_callback: (e) => no(new Error('Google login aagindi: ' + ((e && e.type) || ''))) });
     gClient.requestAccessToken({ prompt: gTok ? '' : 'consent' });
   });
 }
-async function gApi(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + gTok.t, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+async function gApi(url, body, method) {
+  const r = await fetch(url, { method: method || (body ? 'POST' : 'GET'), headers: { Authorization: 'Bearer ' + gTok.t, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401) { gTok = null; store.set('sai_gtok', null); }
+  if (r.status === 401 || (r.status === 403 && /scope/i.test(JSON.stringify(j)))) { gTok = null; store.set('sai_gtok', null); }
   if (!r.ok) throw new Error('Google ' + r.status + ': ' + ((j.error && j.error.message) || r.statusText));
   return j;
 }
@@ -337,6 +337,59 @@ async function doCalendar(body) {
   if (gOk()) return run();
   addSys('📅 **' + esc(title) + '** – ' + fmtTime(d.getTime()) + '\n👉 [Google Calendar lo open chesi Save nokkandi](' + calLink(title, d, e) + ')');
   needGoogle('Calendar lo direct ga add', run);
+}
+const G = 'https://www.googleapis.com/';
+const GACT = {
+  async mail(q) {
+    const l = await gApi('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=6&q=' + encodeURIComponent(q || 'in:inbox'));
+    const out = [];
+    for (const m of (l.messages || [])) { const d = await gApi('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + m.id + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date'); const h = (n) => ((d.payload.headers || []).find((x) => x.name === n) || {}).value || ''; out.push('- From: ' + h('From') + ' | Subject: ' + h('Subject') + ' | Date: ' + h('Date') + ' | ' + (d.snippet || '').slice(0, 200)); }
+    return out.length ? out.join('\n') : 'No emails found for: ' + (q || 'inbox');
+  },
+  async events(q) {
+    const j = await gApi(G + 'calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=10&timeMin=' + encodeURIComponent(new Date().toISOString()) + (q ? '&q=' + encodeURIComponent(q) : ''));
+    return (j.items || []).map((e) => '- ' + (e.summary || '(no title)') + ' | ' + ((e.start && (e.start.dateTime || e.start.date)) || '')).join('\n') || 'No upcoming events.';
+  },
+  async drive(q) {
+    const qq = q ? "fullText contains '" + q.replace(/'/g, "\\'") + "' and trashed=false" : 'trashed=false';
+    const j = await gApi(G + 'drive/v3/files?pageSize=8&orderBy=modifiedTime desc&fields=files(name,webViewLink,modifiedTime)&q=' + encodeURIComponent(qq));
+    return (j.files || []).map((f) => '- [' + f.name + '](' + f.webViewLink + ') | modified ' + f.modifiedTime.slice(0, 10)).join('\n') || 'No files found.';
+  },
+  async contacts(q) {
+    await gApi('https://people.googleapis.com/v1/people:searchContacts?query=&readMask=names').catch(() => {});
+    const j = await gApi('https://people.googleapis.com/v1/people:searchContacts?pageSize=8&readMask=names,phoneNumbers,emailAddresses&query=' + encodeURIComponent(q || ''));
+    return (j.results || []).map((r) => { const p = r.person || {}; return '- ' + (((p.names || [])[0] || {}).displayName || '') + ' | ' + (p.phoneNumbers || []).map((x) => x.value).join(', ') + ' | ' + (p.emailAddresses || []).map((x) => x.value).join(', '); }).join('\n') || 'No contact found for: ' + q;
+  },
+  async tasks() {
+    const j = await gApi('https://tasks.googleapis.com/tasks/v1/lists/@default/tasks?showCompleted=false&maxResults=20');
+    return (j.items || []).map((t) => '- ' + t.title + (t.due ? ' (due ' + t.due.slice(0, 10) + ')' : '')).join('\n') || 'No open Google Tasks.';
+  },
+  async addtask(q) {
+    const [title, due] = q.split(';').map((x) => (x || '').trim()); const b = { title }; if (due && !isNaN(new Date(due))) b.due = new Date(due).toISOString();
+    const j = await gApi('https://tasks.googleapis.com/tasks/v1/lists/@default/tasks', b);
+    return j.id ? 'DONE: Google Task added: ' + title : 'FAILED';
+  },
+  async youtube(q) {
+    const j = await gApi(G + 'youtube/v3/search?part=snippet&type=video&maxResults=5&q=' + encodeURIComponent(q || ''));
+    return (j.items || []).map((v) => '- [' + v.snippet.title + '](https://www.youtube.com/watch?v=' + v.id.videoId + ') | ' + v.snippet.channelTitle).join('\n') || 'No videos found.';
+  }
+};
+async function doGoogle(body) {
+  const [act0, ...rest] = body.split('|'); const act = act0.trim().toLowerCase().replace(/[^a-z]/g, ''); const q = rest.join('|').trim();
+  const fn = GACT[act]; if (!fn) { report('Google ' + act, [[false, 'Ee pani naaku teliyadu: ' + act]]); return; }
+  const run = async () => {
+    setBusy(true);
+    try {
+      const data = await fn(q);
+      let ans = data;
+      try { const r = await callLLM([{ role: 'system', content: 'Answer the user\'s request ONLY from this real Google data. Reply in the user\'s style (Tenglish if unsure), short and clear, keep markdown links as they are. If the data does not answer it, say so. Never invent.' }, { role: 'user', content: 'REQUEST: ' + act + ' ' + q + '\n\nDATA:\n' + data }], null, null, { timeoutMs: 45000 }); ans = stripThink(r.text).trim() || data; } catch (_) {}
+      addSys(ans);
+      report('Google ' + act + (q ? ': ' + q : ''), [[!/^FAILED/.test(data), 'Mee Google account nunchi nijanga techa / chesa (' + act + ')']]);
+    } catch (e) { report('Google ' + act, [[false, 'Fail: ' + e.message]]); }
+    finally { setBusy(false); }
+  };
+  if (gOk()) return run();
+  needGoogle(act + ' kosam', run);
 }
 function b64url(t) { return btoa(unescape(encodeURIComponent(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 function emailCard(body) {   // never sends without the user's tap
@@ -371,13 +424,14 @@ SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own li
 - [TODO: task text | YYYY-MM-DDTHH:MM] -> when the user asks for a reminder/to-do. Time part is optional; use local time in that ISO format.
 - [CALENDAR: event title | YYYY-MM-DDTHH:MM | minutes] -> when the user wants an event/meeting in Google Calendar / Gmail calendar. The app adds it directly if Google is connected, else shows a button. Reply one short line like "Calendar lo add chestunna" plus the tag; the app shows a task report with what really happened. Do not also add a TODO unless they asked for a phone reminder too.
 - [EMAIL: to@address | subject | body] -> when the user asks to send/write an email. The app shows the draft and sends from their Gmail only after they tap Send. Never say it is sent. If you don't know the address, ask for it.
+- [GOOGLE: action | query] -> use the user's own Google account. actions: mail (search Gmail, query in Gmail search syntax e.g. "is:unread" or "from:amazon"), events (upcoming calendar events), drive (search Drive files), contacts (find a contact's phone/email), tasks (list Google Tasks), addtask (query "title; YYYY-MM-DDTHH:MM"), youtube (search videos). Reply one short line like "Mee Gmail chustunna" plus the tag; the app fetches real data and answers. Never guess the content.
 - [PHOTO: exact name in English] -> when the user wants a picture of a REAL existing person, place, building, animal or thing (e.g. "narendra modi image", "taj mahal photo", "chiranjeevi pic"). The app shows the real photo from Wikipedia. Use the full proper name (e.g. Narendra Modi). Do not use IMAGE for real people.
 - [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create/imagine a NEW AI image (art, scenes, ideas, cartoons).
 - [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
 - [UPGRADE: exact change in English] -> when the user asks to add/change/fix a feature, button, setting, command, design or bug IN THIS SAI AGENT APP ITSELF (e.g. "nee lo dark mode add cheyyi", "app lo calculator button pettu", "ee error fix cheyyi"). The app rewrites its own code, tests it, and updates itself automatically. Reply one short line like "Sare, ee feature add chestunna, 1 min" plus the tag. NEVER say it is already done/enabled; the app reports when it is ready. Write the change as the user's REAL goal (e.g. "stop the translate popup" means the popup must not appear, not a notification about it); if they say an earlier fix did not work, say so in the tag. Only one UPGRADE tag per reply. Note: the app is already dark themed; for "dark mode" add a light/dark theme toggle. Do NOT use it for building a separate app (use APP for that).
 - [APP: full description of the app/website/game to build] -> when the user asks to build an app, website, tool or game. The app writes and previews it.
-WHAT THIS APP CAN DO: chat, web search, local to-do reminders on this phone, memory, images, photos, short videos, build apps, self-upgrade (owner), Google Calendar add and Gmail send (after Google connect; email only after the user taps Send). The app shows a Task report with real results after each action.
-WHAT IT CANNOT DO: it cannot read Gmail inbox, contacts, WhatsApp, SMS, calls, files or other apps; it cannot send WhatsApp/SMS. If asked for those, say honestly "Idi nenu cheyyalenu" and offer the closest real option (calendar button, a ready-to-copy message, or ask the owner to add it via upgrade). Never write "chestunna"/"chesa" for anything that has no tag above. If the user asks "ekkada chesav / denilo chesav", answer truthfully what the app really did (e.g. "phone lo to-do ga matrame pettanu, Gmail lo kaadu").
+WHAT THIS APP CAN DO: chat, web search, local to-do reminders on this phone, memory, images, photos, short videos, build apps, self-upgrade (owner), Google Calendar add/read, Gmail read and send (send only after the user taps Send), Drive search, Contacts, Google Tasks, YouTube search (after Google connect). The app shows a Task report with real results after each action.
+WHAT IT CANNOT DO: it cannot use WhatsApp, SMS, calls, files or other apps; it cannot send WhatsApp/SMS. If asked for those, say honestly "Idi nenu cheyyalenu" and offer the closest real option (calendar button, a ready-to-copy message, or ask the owner to add it via upgrade). Never write "chestunna"/"chesa" for anything that has no tag above. If the user asks "ekkada chesav / denilo chesav", answer truthfully what the app really did (e.g. "phone lo to-do ga matrame pettanu, Gmail lo kaadu").
 TRUTH (most important): Never lie, never invent facts, names, numbers, dates, results, quotes or links. For news, results, prices, scores or anything recent, answer ONLY from LIVE WEB RESULTS and name the source; if they do not clearly say it, reply "Naaku confirm ga teliyadu" and suggest /web. Never say a task, feature or file is done unless the app actually showed it done. If unsure, say so plainly. Old knowledge: say it may be outdated.
 WEB: The app searches the internet automatically for news/current questions and adds LIVE WEB RESULTS below. If a question needs current info and there are no live results, do not guess: say you could not confirm and suggest \`/web <question>\`.
 For normal coding questions, just answer with markdown code blocks. You CAN see photos the user attaches.
@@ -782,7 +836,7 @@ async function ask(vision, aopt) {
   setBusy(false);
   if (notes.length) { renderTodoBadge(); }
   if (S.tts && text && !stopped) speak(text);
-  for (const j of (jobs || [])) { if (j.kind === 'CALENDAR') { await doCalendar(j.body); continue; } if (j.kind === 'EMAIL') { emailCard(j.body); continue; } if (j.kind === 'VIDEO') await makeVideo(j.body); else if (j.kind === 'UPGRADE') { if (ghReady()) await upgrade(j.body, { retry: true }); else addSys('🔒 App ki kotha features / changes owner (Sai) matrame cheyyagalaru. Meeru owner aithe Settings ⚙️ lo GitHub token pettandi.'); } else await buildApp(j.body); }
+  for (const j of (jobs || [])) { if (j.kind === 'CALENDAR') { await doCalendar(j.body); continue; } if (j.kind === 'EMAIL') { emailCard(j.body); continue; } if (j.kind === 'GOOGLE') { await doGoogle(j.body); continue; } if (j.kind === 'VIDEO') await makeVideo(j.body); else if (j.kind === 'UPGRADE') { if (ghReady()) await upgrade(j.body, { retry: true }); else addSys('🔒 App ki kotha features / changes owner (Sai) matrame cheyyagalaru. Meeru owner aithe Settings ⚙️ lo GitHub token pettandi.'); } else await buildApp(j.body); }
 }
 
 /* ================= Attachments (📎 photo / code file) ================= */
