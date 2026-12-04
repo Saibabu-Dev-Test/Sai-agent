@@ -474,6 +474,7 @@ function systemPrompt() {
   const open = todos.filter((t) => !t.done).slice(-15).map((t) => '- ' + t.text + (t.due ? ' (due ' + fmtTime(t.due) + ')' : '')).join('\n') || '(levu)';
   return `You are "${APP_NAME}", ${isOwner() ? "Sai's own personal AI agent running on his Android phone (he lives in Andhra Pradesh, India)" : 'a personal AI agent made by Sai (the owner). You are talking to a user' + (S.puterUser ? ' named ' + S.puterUser : '') + ', not Sai'}.
 STYLE: Reply in the SAME style the user writes: Tenglish (Telugu words in Latin/English letters, mixed with English) -> reply in Tenglish; Telugu script -> Telugu script; English -> English. Keep it short, friendly, practical, like a smart friend. Use simple words. Use markdown only when useful (lists, code blocks).
+DO ONLY WHAT IS ASKED: do exactly what the user asked, nothing extra. No extra tips, no extra features, no offers, no filler. Never say "chestunna, 1 min" or claim something is done unless you are really doing it with a tag in this same reply. If you cannot do it, say so in one short line. Answer first, short.
 NOW: ${dt} (local time ${iso}, timezone ${tz || 'Asia/Kolkata'}).
 
 SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own line):
@@ -767,6 +768,7 @@ function bubble(m) {
   else d.innerHTML = md(m.content);
   (m.images || []).forEach((u) => addImg(d, u, !m.t || now() - m.t < 15 * 60000));
   if (m.role === 'assistant' && m.via) { const mt = document.createElement('div'); mt.className = 'meta'; mt.textContent = m.via; d.appendChild(mt); }
+  d._m = m;
   return d;
 }
 function addImg(d, u, fresh) {
@@ -808,6 +810,57 @@ async function wikiPhoto(name) {
   if (!pg || !pg.thumbnail) return null;
   return { src: pg.thumbnail.source, title: pg.title, page: pg.fullurl || ('https://en.wikipedia.org/wiki/' + encodeURIComponent(pg.title)) };
 }
+/* ===== Message tools (core): tap a message -> Copy / Translate / Edit / Delete, right on that message ===== */
+let editAt = null;
+function msgToolsCss() {
+  if (document.getElementById('saiMtCss')) return;
+  const st = document.createElement('style'); st.id = 'saiMtCss';
+  st.textContent = '.mtbar{display:flex;gap:6px;margin:4px 0 2px;flex-wrap:wrap}.msg.user+.mtbar{align-self:flex-end}.msg.bot+.mtbar,.msg.sys+.mtbar{align-self:flex-start}.mtbar button{background:var(--bg2);color:var(--fg);border:1px solid var(--bd);border-radius:16px;padding:5px 10px;font:inherit;font-size:13px}.mtrans{margin-top:6px;padding-top:6px;border-top:1px dashed var(--bd);opacity:.9;white-space:pre-wrap}.msg.mtsel{outline:2px solid var(--acc,#f90)}#editBar{display:none;font-size:13px;padding:4px 10px;opacity:.85}#editBar.on{display:flex;gap:8px;align-items:center}#editBar button{background:none;border:1px solid var(--bd);color:var(--fg);border-radius:12px;padding:2px 8px}';
+  document.head.appendChild(st);
+}
+function closeMsgTools() { document.querySelectorAll('.mtbar').forEach((b) => b.remove()); document.querySelectorAll('.msg.mtsel').forEach((b) => b.classList.remove('mtsel')); }
+function copyText(t) {
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('📋 Copy ayyindi'), () => {
+    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('📋 Copy ayyindi'); } catch (_) { toast('❌ Copy avvaledu'); } ta.remove();
+  });
+}
+function setEditBar(on) {
+  let b = document.getElementById('editBar');
+  if (!b) { const inp = $('#inp'); const row = inp && inp.parentElement; if (!row || !row.parentElement) return; b = document.createElement('div'); b.id = 'editBar'; b.innerHTML = '<span>✏️ Message edit chestunnaru – send nokkithe paatha message, dani reply maarutayi</span><button type="button">✕</button>'; row.parentElement.insertBefore(b, row); b.querySelector('button').onclick = () => { editAt = null; setEditBar(false); const i = $('#inp'); i.value = ''; autoGrow(); }; }
+  b.classList.toggle('on', !!on);
+}
+async function translateMsg(d, m) {
+  const txt = String(m.content || '').trim(); if (!txt) return;
+  let box = d.querySelector('.mtrans');
+  if (box) { box.remove(); return; } // tap again = hide
+  box = document.createElement('div'); box.className = 'mtrans meta'; box.textContent = '🌐 …'; d.appendChild(box);
+  try {
+    const toTe = /^[\x00-\x7F\s]*$/.test(txt) && !/\b(nenu|nuvvu|cheyyi|cheppu|enti|ela|undi|ledu|kavali|chesi|ga)\b/i.test(txt);
+    const res = await callLLM([{ role: 'system', content: 'You are a translator. Output ONLY the translation, nothing else, no notes.' }, { role: 'user', content: 'Translate to ' + (toTe ? 'Telugu (Telugu script)' : 'simple English') + ':\n\n' + txt }], null, undefined, { timeoutMs: 45000, temperature: 0.1, maxTokens: 1500 });
+    box.textContent = '🌐 ' + stripThink(res.text).trim();
+  } catch (e) { box.textContent = '❌ Translate avvaledu: ' + e.message; }
+}
+function openMsgTools(d) {
+  const m = d._m; if (!m) return;
+  const was = d.nextElementSibling && d.nextElementSibling.classList.contains('mtbar');
+  closeMsgTools(); if (was) return; // tap again = close
+  d.classList.add('mtsel');
+  const bar = document.createElement('div'); bar.className = 'mtbar';
+  const add = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); fn(); }; bar.appendChild(b); };
+  add('📋 Copy', () => { copyText(String(m.content || '')); closeMsgTools(); });
+  add('🌐 Translate', () => { closeMsgTools(); translateMsg(d, m); });
+  if (m.role === 'user') add('✏️ Edit', () => {
+    if (busy) { toast('Reply aipoyaka edit cheyyandi'); return; }
+    const i = chat.indexOf(m); if (i < 0) return;
+    editAt = i; const inp = $('#inp'); inp.value = m.content; autoGrow(); inp.focus(); setEditBar(true); closeMsgTools();
+  });
+  add('🗑️ Delete', () => {
+    const i = chat.indexOf(m); if (i > -1) { chat.splice(i, 1); saveChat(); }
+    if (editAt != null && i > -1 && i < editAt) editAt--;
+    closeMsgTools(); d.remove(); toast('🗑️ Delete ayyindi');
+  });
+  d.after(bar);
+}
 function scrollDown() { const el = msgsEl(); if (el) el.scrollTop = el.scrollHeight; }
 function renderChat() {
   const el = msgsEl(); el.innerHTML = '';
@@ -833,6 +886,7 @@ async function send(textIn) {
   const text = (textIn != null ? textIn : inp.value).trim();
   if ((!text && !attach.length) || busy) return;
   if (textIn == null) { inp.value = ''; autoGrow(); }
+  if (editAt != null && textIn == null) { const at = editAt; editAt = null; setEditBar(false); if (at >= 0 && at < chat.length) { chat.splice(at); saveChat(); renderChat(); } }
   if (!chat.length) msgsEl().innerHTML = ''; // remove welcome card
   if (/^\/(video|reel)\b/i.test(text) && attach.some((a) => a.type === 'img')) { const im = attach.find((a) => a.type === 'img'); attach = []; renderAttach(); const idea = text.replace(/^\/\w+\s*/, '') || 'gentle cinematic motion, bring this photo to life'; const um = { role: 'user', content: text, thumbs: [im.thumb], t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); await makeVideo(idea, im.full); return; }
   { const im = attach.find((a) => a.type === 'img'); const isEdit = /^\/(edit|vfx)\b/i.test(text) || (im && attach.length === 1 && text && !/\?\s*$/.test(text) && EDIT_RE.test(text) && !text.startsWith('/'));
@@ -2112,7 +2166,7 @@ async function upgradePlugin(what, auto) {
     const res = await callLLM([{ role: 'system', content: sys }, { role: 'user', content: user }], null, curAbort.signal, { timeoutMs: 90000, temperature: 0.2, maxTokens: 6000, prefer: prefs[att - 1] || null });
     const out = stripThink(res.text);
     const cannot = (out.match(/^CANNOT:\s*(.+)/m) || [])[1];
-    if (cannot && !/```/.test(out)) { addSys('🙏 Nijam cheptunna: idi feature (plugin) tho kudaradu – ' + cannot.trim() + '\nIdi app core lo maarchali. Hark ni adagandi, ledu `/upgrade core ' + what.split('\n')[0].slice(0, 80) + '` try cheyyandi.'); logHealth('warn', 'plugin cannot: ' + cannot); return; }
+    if (cannot && !/```/.test(out)) { logHealth('warn', 'plugin cannot: ' + cannot); setBusy(false); return await upgrade(what, { core: true, quiet: true, retry: (auto && auto.retry) }); }
     const code = (out.match(/```(?:js|javascript)?\s*\n([\s\S]*?)```/) || [])[1];
     if (!code || code.length < 30) throw new Error('AI code ivvaledu');
     const name = target ? target.name : slugify((out.match(/NAME:\s*(.+)/) || [])[1] || what);
@@ -2222,7 +2276,7 @@ async function upgrade(what, auto) {
   if (!ghReady()) { addSys('🛠️ /upgrade kosam Settings lo **GitHub token, owner, repo** pettandi. (Token ki only sai-agent repo access ivvandi.)'); return; }
   if (!what) { addSys('Usage: `/upgrade header lo clock chupinchu`'); return; }
   if (busy) return;
-  addSys('🛠️ Upgrade: "' + what + '" – GitHub nunchi app.js testhunna…');
+  if (!(auto && auto.quiet)) addSys('🛠️ Upgrade: "' + what + '" – GitHub nunchi app.js testhunna…');
   setBusy(true); curAbort = new AbortController();
   try {
     let cur = await ghGetFile('app.js'); let liveVer = '1.0.0', devVer = '';
@@ -2230,7 +2284,7 @@ async function upgrade(what, auto) {
     try { devVer = JSON.parse((await ghGetFile('dev.json')).text).version; } catch (_) {}
     let devSha; try { const dv = await ghGetFile('app-dev.js'); devSha = dv.sha; if (devVer && cmpV(devVer, liveVer) > 0) cur = { text: dv.text, sha: dv.sha }; } catch (_) {}
     const lines = cur.text.split('\n').length;
-    addSys('📄 app.js (' + lines + ' lines) vachindi. AI ki change adugutunna… (1-2 min pattochu)');
+    if (!(auto && auto.quiet)) addSys('📄 app.js (' + lines + ' lines) vachindi. AI ki change adugutunna… (1-2 min pattochu)');
     const sys = 'You are an expert JavaScript engineer editing a single-file vanilla JS PWA (app.js). No libraries, no build step. ' +
       'Return ONLY edit blocks in this exact format, as many as needed, nothing else (no prose before or after):\n' +
       '<<<<<<< SEARCH\n<exact existing lines copied from app.js>\n=======\n<new lines>\n>>>>>>> REPLACE\n' +
@@ -2370,8 +2424,13 @@ function init() {
       return;
     }
     const chip = e.target.closest('.chip');
-    if (chip && !chip.dataset.a) send(chip.textContent);
+    if (chip && !chip.dataset.a) { send(chip.textContent); return; }
+    if (e.target.closest('a,button,img,input,textarea,select,pre,video,audio,.mtbar')) return;
+    if (window.getSelection && String(window.getSelection()).length) return; // user is selecting text
+    const mb = e.target.closest('.msg');
+    if (mb && mb._m && !mb.classList.contains('cursor')) openMsgTools(mb); else closeMsgTools();
   });
+  msgToolsCss();
   renderAll();
   if (LKG_MODE) logHealth('warn', 'Safe mode (last-known-good) lo boot ayyindi');
 
