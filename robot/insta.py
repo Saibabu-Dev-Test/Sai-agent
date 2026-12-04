@@ -57,7 +57,10 @@ def ig_post(video_url, caption):
     return json.loads(get(g + uid + '/media_publish', urllib.parse.urlencode({'creation_id': cid, 'access_token': tok}).encode()))['id']
 
 if __name__ == '__main__':
-    topic, top = trending(); print('topic:', topic, top)
+    topic, top = trending()
+    slot = {3: 0, 6: 1, 9: 2, 12: 3, 15: 4}.get(time.gmtime().tm_hour, 0)  # 5 posts a day, each a different trending topic
+    if len(top) > slot: topic = top[slot]
+    print('slot', slot, 'topic:', topic, top)
     scene, caption = idea_for(topic); print('scene:', scene)
     url = None
     for i in range(3):  # self-healing: retry
