@@ -11,10 +11,10 @@
   {
     "name": "edit-message",
     "file": "edit-message.js",
-    "desc": "edit sent chat messages locally (Tenglish)",
-    "use": "tap ✏️ top‑bar button then tap any of your messages to edit",
-    "ver": "1796367514363",
+    "desc": "chat lo send chesina messages ki edit button add chestundi (Tenglish)",
+    "use": "each sent message kinda ✏️ button click chesi edit cheyandi (Tenglish)",
+    "ver": "1796367637450",
     "on": true,
-    "t": "2026-12-04T06:58:36.935Z"
+    "t": "2026-12-04T07:00:39.390Z"
   }
 ]
