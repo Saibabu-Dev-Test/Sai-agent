@@ -16,5 +16,14 @@
     "ver": "1796367675698",
     "on": true,
     "t": "2026-12-04T07:01:17.983Z"
+  },
+  {
+    "name": "msg-tools",
+    "file": "msg-tools.js",
+    "desc": "chat lo messages ki copy, translate, select, delete options add chestundi (edit already undi)",
+    "use": "top left 🛠️ button press chesi tools enable/disable, then each message lo icons tap cheyyandi",
+    "ver": "1796368079434",
+    "on": true,
+    "t": "2026-12-04T07:08:01.361Z"
   }
 ]
