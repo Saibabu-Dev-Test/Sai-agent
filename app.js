@@ -237,6 +237,19 @@ async function hfImage(prompt) {
   const d = JSON.parse(last[2])[0];
   return d.url || (base + '/file=' + d.path);
 }
+/* Puter = free monthly credits, NOT unlimited. When they run out it pops a "Low Balance / Upgrade" box,
+   so after the first "insufficient" we stop calling Puter until next month and use the other free options. */
+function puterOk() { return !!(S.usePuter && S.puterUser && !(S.puterLowUntil && Date.now() < S.puterLowUntil)); }
+function hidePuterPopup() {
+  const bad = /Low Balance|enough funding|Upgrade Now/i;
+  Array.from(document.body.children).forEach((el) => { if (el.id === 'app' || el.id === 'toast' || el.id === 'sheet') return; const txt = (el.innerText || '') + ' ' + ((el.shadowRoot && el.shadowRoot.textContent) || ''); if (bad.test(txt)) el.remove(); });
+  document.querySelectorAll('dialog[open]').forEach((d) => { const txt = (d.innerText || '') + ((d.shadowRoot && d.shadowRoot.textContent) || ''); if (bad.test(txt)) { try { d.close(); } catch (_) {} d.remove(); } });
+}
+function puterFail(e) {
+  const t = String((e && (e.code || '')) + ' ' + ((e && (e.message || e.error)) || '') + ' ' + (e && e.status || ''));
+  if (/insufficient|funding|balance|402/i.test(t)) { const d = new Date(); S.puterLowUntil = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime(); saveSettings(); try { logHealth('warn', 'Puter free credits aipoyayi – next month varaku off'); } catch (_) {}  [0, 300, 900, 2000].forEach((ms) => setTimeout(hidePuterPopup, ms)); }
+  throw e;
+}
 async function puterImage(prompt) {
   const p = await puterReady(); if (!p) return null;
   const el = await p.ai.txt2img(prompt);
@@ -246,7 +259,7 @@ async function puterImage(prompt) {
 async function imgFallback(im, prompt, wrap) {
   const tries = [
     async () => (S.useHF !== false ? hfImage(prompt) : null),
-    async () => (S.usePuter && S.puterUser ? puterImage(prompt) : null),
+    async () => (puterOk() ? puterImage(prompt).catch(puterFail) : null),
     async () => {                                   // last: wait for the next free Pollinations slot
       const wait = Math.max(0, polNext - Date.now());
       if (wait > 0) { const n = document.createElement('div'); n.className = 'meta'; n.textContent = '⏳ Free image slot kosam ' + Math.ceil(wait / 1000) + 's wait…'; im.parentNode && im.parentNode.after(n); await sleep(wait); n.remove(); }
@@ -514,7 +527,7 @@ function providers() {
   if (S.geminiKey) String(S.geminiModel || DEFAULT_SETTINGS.geminiModel).split(',').map((x) => x.trim()).filter(Boolean).forEach((m) => list.push({ id: 'gemini', name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: S.geminiKey, model: m, stream: true, vision: true }));
   if (S.orKey) list.push({ id: 'openrouter', name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: S.orKey, model: (S.orModel || 'openrouter/free').trim(), stream: true, extraHeaders: { 'X-Title': 'Sai Agent' } });
   if (S.xUrl && S.xKey && S.xModel) list.push({ id: 'extra', name: 'Extra AI', url: S.xUrl.trim(), key: S.xKey.trim(), model: S.xModel.trim(), stream: true });
-  if (S.usePuter && S.puterUser) list.push({ id: 'puter', name: 'Puter (free acct)', url: '', key: '', model: 'default', stream: true });
+  if (puterOk()) list.push({ id: 'puter', name: 'Puter (free acct)', url: '', key: '', model: 'default', stream: true });
   if (S.usePollinations !== false) list.push({ id: 'pollinations', name: 'Pollinations (no key)', url: 'https://text.pollinations.ai/openai', key: '', model: 'openai', stream: false, vision: true });
   return list;
 }
@@ -559,7 +572,7 @@ class HttpError extends Error { constructor(status, msg) { super('HTTP ' + statu
 async function callOnce(p, messages, onToken, userSignal, opts) {
   if (p.id === 'puter') {
     const t0p = now(); let out = '';
-    try { out = await puterChat(messages, onToken); } catch (e) { if (e instanceof Error) throw e; throw new HttpError(e && e.code === 'insufficient_funds' ? 402 : (e && e.code === 'rate_limited' ? 429 : 500), String((e && (e.message || e.error)) || JSON.stringify(e)).slice(0, 300)); }
+    try { out = await puterChat(messages, onToken); } catch (e) { try { puterFail(e); } catch (_) {} if (e instanceof Error) throw e; throw new HttpError(e && e.code === 'insufficient_funds' ? 402 : (e && e.code === 'rate_limited' ? 429 : 500), String((e && (e.message || e.error)) || JSON.stringify(e)).slice(0, 300)); }
     if (!stripThink(out).trim()) throw new Error('Empty reply'); markOk(p, now() - t0p); return out;
   }
   const ctrl = new AbortController();
@@ -1168,7 +1181,7 @@ async function editImage(instr, dataUrl) {
   const tries = [
     ['HF Qwen Image Edit', () => (S.useHF !== false ? gradioCall('multimodalart/Qwen-Image-Edit-Fast', 'infer', [img, pr, 0, true, 1, 8, true]) : null)],
     ['HF FLUX Kontext', () => (S.useHF !== false ? gradioCall('black-forest-labs/FLUX.1-Kontext-Dev', 'infer', [img, pr, 0, true, 2.5, 28]) : null)],
-    ['Puter', () => (S.usePuter && S.puterUser ? puterEdit(pr, dataUrl) : null)],
+    ['Puter', () => (puterOk() ? puterEdit(pr, dataUrl).catch(puterFail) : null)],
     ['Local VFX (unlimited)', () => localVfx(dataUrl, instr)]
   ];
   let out = '', via = '';
@@ -1520,14 +1533,14 @@ async function makeVideo(idea, img) {
     if (err === 'quota') addSys(S.hfToken ? '💡 Ee roju HF free GPU aipoyindi (repu reset). Next option try chestunna.' : '💡 HF free GPU ee roju aipoyindi. Settings lo free HF token pedithe ekkuva vastundi. Next option try chestunna.');
     else logHealth('warn', 'HF video: ' + err);
   }
-  if (S.usePuter && S.puterUser) {
+  if (puterOk()) {
     setBusy(true);
     const card = document.createElement('div'); card.className = 'msg bot'; card.innerHTML = '<b>🎬 AI Video: ' + esc(idea) + '</b>';
     statusEl = document.createElement('div'); statusEl.className = 'meta'; card.appendChild(statusEl);
     msgsEl().appendChild(card); scrollDown();
     const t0 = now(); const tick = setInterval(() => setStatus('🎬 Real AI video avthondi… ' + Math.round((now() - t0) / 1000) + 's (app open lo unchandi)'), 1000);
     let src = null, err = '';
-    try { src = await puterVideo(idea, img); } catch (e) { err = (e && (e.code || '')) + ' ' + (e && (e.message || e.error) || ''); }
+    try { src = await puterVideo(idea, img); } catch (e) { try { puterFail(e); } catch (_) {} err = (e && (e.code || '')) + ' ' + (e && (e.message || e.error) || ''); }
     clearInterval(tick); statusEl.remove(); statusEl = null; setBusy(false);
     if (src) {
       const v = document.createElement('video'); v.className = 'vid'; v.src = src; v.controls = true; v.playsInline = true; card.appendChild(v);
@@ -2170,7 +2183,7 @@ async function upgradePlugin(what, auto) {
       'Otherwise output EXACTLY this format and nothing else:\nNAME: short-kebab-name\nDESC: one line what it does (Tenglish)\nUSE: one line how the user uses it (Tenglish, e.g. "/calc 5*8" or "top lo 🌙 button")\nVERIFY: one JS expression (single line) that returns true only if the feature is really in place right after the code ran, e.g. !!document.querySelector(\'#myBtn\') or !!document.querySelector(\'style[data-plugin]\')\n```js\n<plugin code>\n```';
     const user = 'USER WANTS: ' + what + '\n\nExisting plugins:\n' + existing + (oldCode ? '\n\nUPDATE this plugin (' + target.name + '), current code:\n```js\n' + oldCode + '\n```' : '');
     const att = (auto && auto.attempt) || 1;
-    const prefs = [null, S.geminiKey ? 'gemini' : 'openrouter', 'puter', 'pollinations', null];
+    const prefs = [null, S.geminiKey ? 'gemini' : 'openrouter', S.groqKey ? 'groq' : null, null, null];
     const res = await callLLM([{ role: 'system', content: sys }, { role: 'user', content: user }], null, curAbort.signal, { timeoutMs: 90000, temperature: 0.2, maxTokens: 6000, prefer: prefs[att - 1] || null });
     const out = stripThink(res.text);
     const cannot = (out.match(/^CANNOT:\s*(.+)/m) || [])[1];
