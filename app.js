@@ -210,7 +210,14 @@ function imgSize(prompt) {
 function imgUrl(prompt, seed) {
   seed = seed == null ? Math.floor(Math.random() * 1e9) : seed;
   const [w, h] = imgSize(prompt);
-  return 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt.trim().slice(0, 600)) + '?width=' + w + '&height=' + h + '&model=flux&nologo=true&seed=' + seed;
+  return 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt.trim().slice(0, 600)) + '?width=' + w + '&height=' + Math.round(h / WM_KEEP) + '&model=flux&nologo=true&seed=' + seed;
+}
+/* free Pollinations puts its logo in the bottom strip -> ask a bit taller, then cut that strip off (no watermark) */
+const WM_KEEP = 0.92;
+async function cropWatermark(blob) {
+  const bm = await createImageBitmap(blob); const h = Math.round(bm.height * WM_KEEP);
+  const c = document.createElement('canvas'); c.width = bm.width; c.height = h; c.getContext('2d').drawImage(bm, 0, 0, bm.width, h, 0, 0, bm.width, h);
+  return await new Promise((ok) => c.toBlob((b) => ok(b || blob), 'image/jpeg', 0.93));
 }
 /* exact-prompt helper: Telugu / mixed text -> faithful English (no additions) */
 async function exactPrompt(p) {
@@ -807,7 +814,7 @@ async function polLoad(im, u, pr, a, fresh) {
   try {
     const r = await fetch(u, { mode: 'cors', credentials: 'omit' });
     const ct = r.headers.get('content-type') || '';
-    if (r.ok && ct.startsWith('image/')) { im.src = URL.createObjectURL(await r.blob()); return; }
+    if (r.ok && ct.startsWith('image/')) { let b = await r.blob(); try { b = await cropWatermark(b); } catch (_) {} const ou = URL.createObjectURL(b); im.src = ou; if (a) { a.href = ou; a.download = 'sai-image.jpg'; } return; }
     const ra = parseInt(r.headers.get('retry-after') || '0', 10); polNext = Date.now() + Math.max(46, ra || 0) * 1000;
     logHealth('warn', 'Pollinations image limit (' + r.status + ') – backup ki veltunna');
   } catch (e) { logHealth('warn', 'Pollinations image: ' + e.message); }
@@ -1066,7 +1073,7 @@ async function makeSlideshow(idea) {
     const imgs = [];
     for (let i = 0; i < scenes.length; i++) {
       setStatus('🎨 Image ' + (i + 1) + '/' + scenes.length + ' create avthondi…');
-      const u = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(scenes[i].prompt.slice(0, 500)) + '?width=' + W + '&height=' + H + '&nologo=true&seed=' + (seed + i);
+      const u = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(scenes[i].prompt.slice(0, 500)) + '?width=' + W + '&height=' + Math.round(H / WM_KEEP) + '&nologo=true&seed=' + (seed + i);
       try { imgs.push({ im: await loadImage(u), cap: scenes[i].caption || '' }); } catch (e) { logHealth('warn', 'Video image ' + (i + 1) + ' fail: ' + e.message); }
       if (curAbort.signal.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
     }
@@ -1084,7 +1091,7 @@ async function makeSlideshow(idea) {
       const paint = (k, local, alpha) => {
         const { im, cap } = imgs[k]; const z = 1.0 + 0.12 * (local / PER), dir = k % 2 ? -1 : 1;
         const sw = W * z, sh = H * z; ctx.globalAlpha = alpha;
-        ctx.drawImage(im, (W - sw) / 2 + dir * 20 * (local / PER), (H - sh) / 2, sw, sh);
+        ctx.drawImage(im, 0, 0, im.width, Math.round(im.height * WM_KEEP), (W - sw) / 2 + dir * 20 * (local / PER), (H - sh) / 2, sw, sh);
         if (cap) {
           ctx.font = 'bold 44px sans-serif'; ctx.textAlign = 'center';
           const ls = wrapLines(ctx, cap, W - 80); const y0 = H - 140 - (ls.length - 1) * 54;
@@ -1204,7 +1211,7 @@ const HF_SPACE_DEF = 'zerogpu-aoti/wan2-2-fp8da-aoti-faster';
 function hfBase() { const sp = (S.hfSpace || HF_SPACE_DEF).trim(); return 'https://' + sp.toLowerCase().replace(/[\/._]/g, '-') + '.hf.space/gradio_api'; }
 async function hfVideo(idea, img) {
   const base = hfBase();
-  const imgUrl = img || ('https://image.pollinations.ai/prompt/' + encodeURIComponent(idea + ', cinematic, vertical, high detail') + '?width=480&height=832&nologo=true&seed=' + Math.floor(Math.random() * 1e6));
+  const imgUrl = img || ('https://image.pollinations.ai/prompt/' + encodeURIComponent(idea + ', cinematic, vertical, high detail') + '?width=480&height=' + Math.round(832 / WM_KEEP) + '&nologo=true&seed=' + Math.floor(Math.random() * 1e6));
   const h = { 'Content-Type': 'application/json' }; if (S.hfToken) h.Authorization = 'Bearer ' + S.hfToken.trim();
   const body = { data: [{ url: imgUrl, meta: { _type: 'gradio.FileData' } }, idea + ', smooth natural motion, cinematic', 6, '', 3.5, 1, 1, 42, true] };
   const r = await fetch(base + '/call/generate_video', { method: 'POST', headers: h, body: JSON.stringify(body) });
