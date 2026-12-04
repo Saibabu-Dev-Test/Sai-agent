@@ -1,82 +1,51 @@
-SA.addCSS(`
-  #sa-edit-sheet input {
-    width: 100%;
-    padding: 12px;
-    background: var(--bg);
-    color: var(--fg);
-    border: 1px solid var(--bd);
-    border-radius: 8px;
-    font-size: 16px;
-    margin-top: 10px;
-    outline: none;
+// edit-message plugin – adds a simple /edit command to modify sent messages
+(function() {
+  // add a hidden marker for verification
+  const marker = document.createElement('div');
+  marker.id = 'plugin-edit-message-marker';
+  marker.style.display = 'none';
+  document.body.appendChild(marker);
+
+  // helper: find a message element by possible attributes
+  function findMessageEl(id) {
+    // try common selectors – adjust if your app uses different ones
+    return (
+      document.querySelector(`[data-msg-id="${id}"]`) ||
+      document.querySelector(`[data-id="${id}"]`) ||
+      document.querySelector(`.message[data-id="${id}"]`) ||
+      document.querySelector(`.msg[data-id="${id}"]`)
+    );
   }
-  #sa-edit-sheet button {
-    width: 100%;
-    margin-top: 15px;
-    padding: 12px;
-    background: var(--acc);
-    color: var(--bg);
-    border: none;
-    border-radius: 8px;
-    font-weight: bold;
-    font-size: 16px;
-  }
-  .edited-tag {
-    font-size: 10px;
-    opacity: 0.6;
-    margin-left: 6px;
-  }
-`);
 
-const styleEl = document.createElement('style');
-styleEl.id = 'edit-msg-style';
-document.head.appendChild(styleEl);
+  // register the /edit command
+  SA.addCommand('edit', 'Edit a sent message by its id', async (argText) => {
+    try {
+      if (!argText) {
+        SA.say('⚠️ Usage: `/edit <msgId> <newText>`');
+        return;
+      }
+      const parts = argText.trim().split(/\s+/);
+      const msgId = parts.shift();
+      const newText = parts.join(' ');
+      if (!msgId || !newText) {
+        SA.say('⚠️ Both message id and new text are required.');
+        return;
+      }
 
-let editingBubble = null;
+      const msgEl = findMessageEl(msgId);
+      if (!msgEl) {
+        SA.say(`❌ Message with id "${msgId}" not found.`);
+        return;
+      }
 
-document.addEventListener('dblclick', (e) => {
-  try {
-    const bubble = e.target.closest('.user, [data-sender="user"], .message-user, .chat-bubble.user');
-    if (!bubble) return;
-    
-    // Fallback: check if it looks like a sent message (right aligned or contains user text)
-    const textNode = bubble.querySelector('.text, p, span') || bubble;
-    const currentText = textNode.innerText.replace('(edited)', '').trim();
+      // assume the text is inside an element with class "content" or similar
+      const contentEl = msgEl.querySelector('.content') || msgEl;
+      contentEl.textContent = newText;
 
-    editingBubble = textNode;
-
-    SA.sheet('Edit Message', `
-      <div style="color: var(--fg); font-size: 14px; margin-bottom: 5px;">Ikkada message edit chey:</div>
-      <input type="text" id="sa-edit-input" value="${SA.esc(currentText)}" />
-      <button id="sa-edit-save">Save Change</button>
-    `, (panel) => {
-      const input = panel.querySelector('#sa-edit-input');
-      const btn = panel.querySelector('#sa-edit-save');
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-
-      const save = () => {
-        try {
-          const val = input.value.trim();
-          if (val && editingBubble) {
-            editingBubble.innerHTML = SA.esc(val) + '<span class="edited-tag">(edited)</span>';
-            SA.toast("Message update ayyindi!");
-          }
-          // Close sheet if possible by clicking close or backdrop
-          const closeBtn = document.querySelector('.sheet-close, .close-sheet, [aria-label="Close"]') || panel.closest('.sheet')?.querySelector('button');
-          if(closeBtn) closeBtn.click();
-          else panel.parentElement.style.display = 'none';
-        } catch(err) {
-          SA.toast("Save cheyyadam lo error vachindi");
-        }
-      };
-
-      btn.onclick = save;
-      input.onkeydown = (ev) => {
-        if (ev.key === 'Enter') save();
-      };
-    });
-  } catch (err) {
-    SA.toast("Edit open avvatledu, malla try chey");
-  }
-});
+      SA.say(`✅ Message ${msgId} edited.`);
+    } catch (e) {
+      console.error(e);
+      SA.say('❗️ Edit failed: ' + SA.esc(e.message));
+    }
+  });
+})();
