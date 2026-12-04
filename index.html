@@ -168,6 +168,23 @@ body.busy #send{display:none}body.busy #stop{display:block}
     if (fails >= 2){ await loadLKG('app.js rendu sarlu boot avvaledu'); return; }
     localStorage.setItem('sai_boot_fails', String(fails+1));
     var src = null;
+    // owner test mode: load the newer test build (app-dev.js) only on the owner's phone
+    if (localStorage.getItem('sai_dev') === '1'){
+      try{
+        var dj = await (await fetch('dev.json?t=' + Date.now(), {cache:'no-store'})).json();
+        var lj = await (await fetch('version.json?t=' + Date.now(), {cache:'no-store'})).json();
+        var newer = function(a,b){ a=String(a).split('.').map(Number); b=String(b).split('.').map(Number); for(var i=0;i<3;i++){ if((a[i]||0)!==(b[i]||0)) return (a[i]||0)>(b[i]||0); } return false; };
+        if (dj && lj && newer(dj.version, lj.version) && localStorage.getItem('sai_dev_skip') !== dj.version){
+          var dr = await fetch('app-dev.js?v=' + encodeURIComponent(dj.version), {cache:'no-cache'});
+          if (dr.ok){
+            var ds = await dr.text(); window.__SAI_DEV_VER = dj.version;
+            banner('🧪 TEST version v' + dj.version + ' – meeku matrame. Andariki: ☰ → 🚀 Publish');
+            if (inject(ds, 'app-dev.js')) return;
+            localStorage.setItem('sai_dev_skip', dj.version); localStorage.setItem('sai_boot_fails','0'); location.reload(); return;
+          }
+        }
+      }catch(e){ window.__SAI_EARLY_ERRORS.push('dev load: ' + e.message); }
+    }
     try{
       var v = localStorage.getItem('sai_ver') || '0';
       var r = await fetch('app.js?v=' + encodeURIComponent(v), {cache:'no-cache'});

@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   groqModels: 'openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b',
   geminiModel: 'gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite',
   orModel: 'openrouter/free',
-  usePollinations: true, autoWeb: true, autoUpgrade: true, autoFix: true, usePuter: true, puterUser: '', cloudSync: true, cloudAsked: false, useHF: true, hfToken: '', hfSpace: '', xUrl: '', xKey: '', xModel: '',
+  usePollinations: true, autoWeb: true, autoUpgrade: true, autoFix: true, usePuter: true, puterUser: '', cloudSync: true, cloudAsked: false, lang: 'auto', deepResearch: true, useHF: true, hfToken: '', hfSpace: '', xUrl: '', xKey: '', xModel: '',
   theme: 'dark', voiceLang: 'te-IN', tts: false,
   ghToken: '', ghOwner: 'Saibabu-Dev-Test', ghRepo: 'Sai-agent', ghBranch: 'main',
   setupDone: false
@@ -70,6 +70,16 @@ if (!S.geminiModel || /gemini-2\.5/.test(S.geminiModel)) S.geminiModel = DEFAULT
 if (!S.ghOwner) S.ghOwner = DEFAULT_SETTINGS.ghOwner;
 if (!S.ghRepo || S.ghRepo === 'sai-agent') S.ghRepo = DEFAULT_SETTINGS.ghRepo;
 let chat = store.get(K.chat, []);
+let convs = store.get('sai_convs', null);
+let deletedConvs = store.get('sai_conv_del', []);
+if (!Array.isArray(deletedConvs)) deletedConvs = [];
+function convTitle(msgs) { const u = (msgs || []).find((m) => m && m.role === 'user' && m.content); return u ? String(u.content).replace(/^\/\w+\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Kotha chat' : 'Kotha chat'; }
+if (!Array.isArray(convs) || !convs.length) { convs = [{ id: 'c' + now(), title: convTitle(chat), t: now(), pin: false, msgs: Array.isArray(chat) ? chat : [] }]; }
+convs = convs.filter((c) => c && c.id && Array.isArray(c.msgs));
+if (!convs.length) convs = [{ id: 'c' + now(), title: 'Kotha chat', t: now(), pin: false, msgs: [] }];
+let curConv = store.get('sai_cur', '') ;
+if (!convs.some((c) => c.id === curConv)) curConv = convs.slice().sort((a, b) => b.t - a.t)[0].id;
+chat = convs.find((c) => c.id === curConv).msgs;
 let memory = store.get(K.mem, []);
 let todos = store.get(K.todos, []);
 let provStats = store.get(K.prov, {});
@@ -85,10 +95,23 @@ function validateState() {
   if (!Array.isArray(upgrades)) upgrades = [];
 }
 validateState();
+{ const c = convs.find((x) => x.id === curConv); if (c) c.msgs = chat; }
 const saveSettings = () => store.set(K.settings, S);
 const cleanChat = () => chat.map((m) => { if (!m._full) return m; const c = Object.assign({}, m); delete c._full; return c; });
 function touchLocal() { try { localStorage.setItem('sai_local_t', String(now())); } catch (_) {} try { cloudSaveSoon(); } catch (_) {} }
-const saveChat = () => { if (chat.length > 200) chat = chat.slice(-200); store.set(K.chat, cleanChat()); touchLocal(); };
+function saveConvs() {
+  const ok = store.set('sai_convs', convs);
+  if (!ok) { const old = convs.filter((c) => !c.pin && c.id !== curConv).sort((a, b) => a.t - b.t); for (const c of old.slice(0, 5)) c.msgs = c.msgs.slice(-20); store.set('sai_convs', convs); }
+  store.set('sai_cur', curConv);
+}
+const saveChat = () => {
+  if (chat.length > 200) chat = chat.slice(-200);
+  let c = convs.find((x) => x.id === curConv);
+  if (!c) { c = { id: curConv || 'c' + now(), title: 'Kotha chat', t: now(), pin: false, msgs: [] }; curConv = c.id; convs.push(c); }
+  c.msgs = cleanChat(); c.t = now(); if (!c.title || c.title === 'Kotha chat') c.title = convTitle(c.msgs);
+  saveConvs(); try { localStorage.removeItem(K.chat); } catch (_) {}
+  touchLocal(); try { if (document.getElementById('drawer') && document.getElementById('drawer').classList.contains('show')) renderDrawer(); } catch (_) {}
+};
 const saveMem = () => { store.set(K.mem, memory); touchLocal(); };
 const saveTodos = () => { store.set(K.todos, todos); touchLocal(); };
 const saveProv = () => store.set(K.prov, provStats);
@@ -274,7 +297,7 @@ function systemPrompt() {
   const iso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const mem = memory.length ? memory.map((m) => '- ' + m.text).join('\n') : '(inka emi levu)';
   const open = todos.filter((t) => !t.done).slice(-15).map((t) => '- ' + t.text + (t.due ? ' (due ' + fmtTime(t.due) + ')' : '')).join('\n') || '(levu)';
-  return `You are "${APP_NAME}", Sai's own personal AI agent running on his Android phone (he lives in Andhra Pradesh, India).
+  return `You are "${APP_NAME}", ${isOwner() ? "Sai's own personal AI agent running on his Android phone (he lives in Andhra Pradesh, India)" : 'a personal AI agent made by Sai (the owner). You are talking to a user' + (S.puterUser ? ' named ' + S.puterUser : '') + ', not Sai'}.
 STYLE: Reply in the SAME style the user writes: Tenglish (Telugu words in Latin/English letters, mixed with English) -> reply in Tenglish; Telugu script -> Telugu script; English -> English. Keep it short, friendly, practical, like a smart friend. Use simple words. Use markdown only when useful (lists, code blocks).
 NOW: ${dt} (local time ${iso}, timezone ${tz || 'Asia/Kolkata'}).
 
@@ -473,18 +496,36 @@ function ddgParse(mdTxt) {
   }
   return out;
 }
+function bingParse(t) {
+  const out = []; const re = /###\s*\[([^\]]+)\]\((https?:\/\/[^)]+)\)\s*\n+([^\n]*)/g; let m;
+  while ((m = re.exec(t)) && out.length < 6) { let url = m[2]; const u = /[?&]url=([^&]+)/.exec(url); if (u) { try { url = decodeURIComponent(u[1]); } catch (_) {} } const sn = (m[3] || '').startsWith('[') ? '' : m[3]; out.push({ title: m[1].trim(), url, snippet: sn.trim().slice(0, 400), kind: 'news' }); }
+  return out;
+}
+async function ddgSearch(q, news) {
+  const t = await fetchT('https://r.jina.ai/https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + (news ? '&df=m' : '') + '&kl=in-en', 20000); return ddgParse(t);
+}
 async function webSearch(q, news) {
-  let res = [];
-  try { const t = await fetchT('https://r.jina.ai/https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + (news ? '&df=m' : '') + '&kl=in-en', 20000); res = ddgParse(t); if (!res.length && news) res = ddgParse(await fetchT('https://r.jina.ai/https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + '&kl=in-en', 20000)); }
-  catch (e) { logHealth('warn', 'Web search (DuckDuckGo) fail: ' + e.message); }
+  const deep = S.deepResearch !== false;
+  const jobs = [
+    ddgSearch(q, news).then((r) => (!r.length && news ? ddgSearch(q, false) : r)).catch((e) => { logHealth('warn', 'Web search (DuckDuckGo) fail: ' + e.message); return []; }),
+    (deep || news) ? fetchT('https://r.jina.ai/https://www.bing.com/news/search?q=' + encodeURIComponent(q) + '&format=rss', 20000).then(bingParse).catch((e) => { logHealth('warn', 'News search fail: ' + e.message); return []; }) : Promise.resolve([]),
+    deep ? ddgSearch(q + ' site:reddit.com OR site:x.com OR site:youtube.com OR site:facebook.com', false).then((r) => r.map((x) => Object.assign(x, { kind: 'social' }))).catch(() => []) : Promise.resolve([])
+  ];
+  const [web, nws, soc] = await Promise.all(jobs);
+  web.forEach((x) => { x.kind = x.kind || 'web'; });
+  let res = []; const seen = new Set();
+  const add = (x) => { if (!x || !x.url) return; const k = x.url.replace(/[?#].*$/, ''); if (seen.has(k)) return; seen.add(k); res.push(x); };
+  for (let i = 0; i < 4; i++) { add(web[i]); add(nws[i]); if (i < 2) add(soc[i]); }
+  res = res.slice(0, 10);
   if (!res.length) {
     try { const j = JSON.parse(await fetchT('https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=4&srsearch=' + encodeURIComponent(q), 12000));
-      res = (j.query && j.query.search || []).map((x) => ({ title: x.title + ' (Wikipedia)', url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(x.title.replace(/ /g, '_')), snippet: x.snippet.replace(/<[^>]+>/g, '') })); }
+      res = (j.query && j.query.search || []).map((x) => ({ title: x.title + ' (Wikipedia)', url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(x.title.replace(/ /g, '_')), snippet: x.snippet.replace(/<[^>]+>/g, ''), kind: 'wiki' })); }
     catch (e) { logHealth('warn', 'Wikipedia search fail: ' + e.message); }
   }
-  res.src = res.length && /wikipedia\.org/.test(res[0].url) ? 'wiki' : 'ddg';
-  // read the top 2 pages for real details
-  await Promise.all(res.slice(0, 2).map(async (r) => { try { const t = await fetchT('https://r.jina.ai/' + r.url, 15000); r.page = t.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\n{3,}/g, '\n\n').slice(0, 3500); } catch (_) {} }));
+  res.src = res.length && res.every((r) => r.kind === 'wiki') ? 'wiki' : 'ddg';
+  // read the best page of each kind for real details
+  const toRead = []; ['web', 'news', 'social', 'wiki'].forEach((k) => { const r = res.find((x) => x.kind === k); if (r && toRead.length < 3) toRead.push(r); });
+  await Promise.all(toRead.map(async (r) => { try { const t = await fetchT('https://r.jina.ai/' + r.url, 15000); r.page = t.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\n{3,}/g, '\n\n').slice(0, 3000); } catch (_) {} }));
   return res;
 }
 async function groqWebAnswer(messages) {
@@ -512,8 +553,8 @@ async function geminiWebAnswer(messages) {
 }
 function webBlock(q, res) {
   const d = new Date().toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' });
-  return '\n\nLIVE WEB RESULTS (searched just now, ' + d + ', query: "' + q + '"):\n' + res.map((r, i) => '[' + (i + 1) + '] ' + r.title + '\nURL: ' + r.url + '\n' + r.snippet + (r.page ? '\nPAGE TEXT:\n' + r.page : '')).join('\n\n') +
-    '\n\nRULES FOR THIS ANSWER: Answer from these live results, they are newer than your training. Give the exact fact first (names, numbers, dates). Mention the source name briefly like (source: site). If the results do not answer it, say clearly "internet lo clear info dorakaledu" and give what you found. Never guess or invent.';
+  return '\n\nLIVE WEB RESULTS (searched just now, ' + d + ', query: "' + q + '"):\n' + res.map((r, i) => '[' + (i + 1) + '] (' + (r.kind || 'web') + ') ' + r.title + '\nURL: ' + r.url + '\n' + r.snippet + (r.page ? '\nPAGE TEXT:\n' + r.page : '')).join('\n\n') +
+    '\n\nRULES FOR THIS ANSWER: Answer from these live results (web pages, news sites and social media), they are newer than your training. Combine what the different sources say; if they disagree, say so; treat social media as opinions, not confirmed facts. Explain very simply, like to a friend, in short points. Give the exact fact first (names, numbers, dates). Mention the source name briefly like (source: site). If the results do not answer it, say clearly "internet lo clear info dorakaledu" and give what you found. Never guess or invent.';
 }
 
 /* ================= Chat rendering ================= */
@@ -571,7 +612,7 @@ function renderChat() {
   const el = msgsEl(); el.innerHTML = '';
   if (!chat.length) {
     const w = document.createElement('div'); w.className = 'msg sys';
-    w.innerHTML = '<b>Namaskaram Sai! 🙏</b><br>Nenu nee own AI agent. Emaina adugu – Tenglish, Telugu, English edaina ok.<div class="chips">' +
+    w.innerHTML = '<b>Namaskaram' + (isOwner() ? ' Sai' : (S.puterUser ? ' ' + esc(S.puterUser) : '')) + '! 🙏</b><br>Nenu nee own AI agent. Emaina adugu – Tenglish, Telugu, English edaina ok.<div class="chips">' +
       ['Ee roju plan cheyyi', 'Repu 7am ki gym reminder pettu', '/img sunset over Godavari river', '/help'].map((c) => '<button class="chip">' + esc(c) + '</button>').join('') + '</div>';
     el.appendChild(w);
   }
@@ -616,7 +657,7 @@ async function ask(vision, aopt) {
     if (m._full && m._full.length) return { role: m.role, content: [{ type: 'text', text: m.content }].concat(m._full.map((u) => ({ type: 'image_url', image_url: { url: u } }))) };
     return { role: m.role, content: m.content + (m.thumbs ? ' [photo pampanu]' : '') };
   });
-  const messages = [{ role: 'system', content: systemPrompt() }].concat(hist);
+  const messages = [{ role: 'system', content: systemPrompt() + langRule() }].concat(hist);
   const d = document.createElement('div'); d.className = 'msg bot cursor';
   const body = document.createElement('div'); d.appendChild(body);
   statusEl = document.createElement('div'); statusEl.className = 'meta'; d.appendChild(statusEl);
@@ -637,8 +678,9 @@ async function ask(vision, aopt) {
       setStatus('🌐 Internet lo vetukutunna…');
       const q = aopt.query || await webQuery(qText, hist.slice(0, -1));
       setStatus('🌐 Search: ' + q);
+      setStatus('🔎 Web + news + social media lo research chestunna…');
       const wr = await webSearch(q, aopt.news || /news|vartha|latest|today|ippudu|ee roju/i.test(qText));
-      if (wr.length && (wr.src !== 'wiki' || !(S.groqKey || S.geminiKey))) { messages[0].content += webBlock(q, wr); sources = wr.slice(0, 4).map((r) => ({ title: r.title, url: r.url })); webVia = ' · 🌐 web'; }
+      if (wr.length && (wr.src !== 'wiki' || !(S.groqKey || S.geminiKey))) { messages[0].content += webBlock(q, wr); sources = wr.slice(0, 6).map((r) => ({ title: r.title, url: r.url })); webVia = ' · 🌐 ' + new Set(wr.map((r) => r.kind)).size + ' types, ' + wr.length + ' sources'; }
       else {
         setStatus('🌐 Groq/Gemini search try chestunna…');
         let g = null;
@@ -671,7 +713,7 @@ async function ask(vision, aopt) {
   setBusy(false);
   if (notes.length) { renderTodoBadge(); }
   if (S.tts && text && !stopped) speak(text);
-  for (const j of (jobs || [])) { if (j.kind === 'VIDEO') await makeVideo(j.body); else if (j.kind === 'UPGRADE') { if (ghReady()) await upgrade(j.body, { retry: true }); else addSys('🛠️ Nenu nannu nene upgrade chesukovadaniki Settings ⚙️ lo **GitHub token** okkasari pettandi (free, Sai-agent repo ki matrame access). Taruvata meeru cheppina features auto ga add chestanu.'); } else await buildApp(j.body); }
+  for (const j of (jobs || [])) { if (j.kind === 'VIDEO') await makeVideo(j.body); else if (j.kind === 'UPGRADE') { if (ghReady()) await upgrade(j.body, { retry: true }); else addSys('🔒 App ki kotha features / changes owner (Sai) matrame cheyyagalaru. Meeru owner aithe Settings ⚙️ lo GitHub token pettandi.'); } else await buildApp(j.body); }
 }
 
 /* ================= Attachments (📎 photo / code file) ================= */
@@ -955,31 +997,45 @@ async function cloudSave() {
   cloudBusy = true; cloudBtn('⏳');
   try {
     const t = parseInt(localStorage.getItem('sai_local_t') || String(now()), 10);
-    const data = { v: 1, t, user: S.puterUser, chat: cleanChat(), memory, todos, settings: S };
+    { const c = convs.find((x) => x.id === curConv); if (c) c.msgs = cleanChat(); }
+    const data = { v: 2, t, user: S.puterUser, convs, deleted: deletedConvs.slice(-300), memory, todos, settings: S };
     await p.fs.write(CLOUD_FILE, JSON.stringify(data), { overwrite: true, createMissingParents: true });
     localStorage.setItem('sai_cloud_t', String(t)); cloudBtn('☁️'); return true;
   } catch (e) { logHealth('warn', 'Cloud save fail: ' + (e && (e.message || e.code) || e)); cloudBtn('⚠️'); return false; }
   finally { cloudBusy = false; }
 }
 async function cloudRead(p) {
-  try { const b = await p.fs.read(CLOUD_FILE); const txt = typeof b === 'string' ? b : await b.text(); const d = JSON.parse(txt); return d && Array.isArray(d.chat) ? d : null; }
+  try { const b = await p.fs.read(CLOUD_FILE); const txt = typeof b === 'string' ? b : await b.text(); const d = JSON.parse(txt); if (d && !Array.isArray(d.convs) && Array.isArray(d.chat)) d.convs = [{ id: 'c' + (d.t || 1), title: convTitle(d.chat), t: d.t || 1, pin: false, msgs: d.chat }]; return d && Array.isArray(d.convs) ? d : null; }
   catch (e) { const m = String(e && (e.message || e.code) || e); if (!/exist|not.?found|404/i.test(m)) logHealth('warn', 'Cloud read fail: ' + m); return null; }
 }
 async function cloudSync(showMsg) {
   const p = await puterReady(); if (!p) { if (showMsg) addSys('👤 Login avvaledu. Top lo 👤 tap cheyyandi leda `/login`.'); return; }
   const d = await cloudRead(p);
   const localT = parseInt(localStorage.getItem('sai_local_t') || '0', 10);
-  if (d && d.t > localT) {
-    chat = d.chat; memory = Array.isArray(d.memory) ? d.memory : memory; todos = Array.isArray(d.todos) ? d.todos : todos;
+  if (d) {
+    // merge every chat by id: the newer copy of each chat wins, nothing is lost
+    const del = new Set(deletedConvs.concat(d.deleted || []));
+    deletedConvs = Array.from(del).slice(-300); store.set('sai_conv_del', deletedConvs);
+    const map = {}; convs.forEach((c) => { map[c.id] = c; });
+    let changed = 0;
+    (d.convs || []).forEach((c) => { if (!c || !c.id || !Array.isArray(c.msgs)) return; if (!map[c.id] || (c.t || 0) > (map[c.id].t || 0)) { map[c.id] = c; changed++; } });
+    convs = Object.values(map).filter((c) => !del.has(c.id));
+    if (!convs.length) convs = [{ id: 'c' + now(), title: 'Kotha chat', t: now(), pin: false, msgs: [] }];
+    if (!convs.some((c) => c.id === curConv)) curConv = convs.slice().sort((a, b) => b.t - a.t)[0].id;
+    chat = convs.find((c) => c.id === curConv).msgs;
+    if (d.t > localT) { memory = Array.isArray(d.memory) ? d.memory : memory; todos = Array.isArray(d.todos) ? d.todos : todos;
     if (d.settings && typeof d.settings === 'object') for (const k of ['groqKey', 'geminiKey', 'orKey', 'hfToken', 'ghToken', 'xUrl', 'xKey', 'xModel']) if (!S[k] && d.settings[k]) S[k] = d.settings[k];
-    validateState();
-    store.set(K.chat, cleanChat()); store.set(K.mem, memory); store.set(K.todos, todos); saveSettings();
-    localStorage.setItem('sai_local_t', String(d.t)); localStorage.setItem('sai_cloud_t', String(d.t));
+    }
+    validateState(); { const c = convs.find((x) => x.id === curConv); if (c) c.msgs = chat; }
+    saveConvs(); store.set(K.mem, memory); store.set(K.todos, todos); saveSettings();
+    if (d.t > localT) localStorage.setItem('sai_local_t', String(d.t));
     renderAll(); cloudBtn('☁️');
-    if (showMsg !== false) toast('☁️ Cloud nundi chats vachayi (' + d.chat.length + ')', 3000);
+    if (changed && showMsg !== false) toast('☁️ Cloud nundi ' + changed + ' chats sync ayyayi', 3000);
+    const ok = await cloudSave();
+    if (showMsg) addSys(ok ? '☁️ Mee ' + convs.length + ' chats cloud lo safe.' : '⚠️ Cloud save avvaledu, `/health` chudandi. Phone lo chats safe ga unnayi.');
   } else {
     const ok = await cloudSave();
-    if (showMsg) addSys(ok ? '☁️ Chats cloud lo save ayyayi (' + chat.length + ').' : '⚠️ Cloud save avvaledu, `/health` chudandi. Phone lo chats safe ga unnayi.');
+    if (showMsg) addSys(ok ? '☁️ Mee ' + convs.length + ' chats cloud lo save ayyayi.' : '⚠️ Cloud save avvaledu, `/health` chudandi. Phone lo chats safe ga unnayi.');
   }
 }
 async function cloudLogin() {
@@ -991,10 +1047,13 @@ async function cloudLogin() {
   } catch (e) { addSys('⚠️ Login avvaledu: ' + esc(e && (e.message || e.code) || 'cancel') + '. Malli 👤 tap cheyyandi.'); }
 }
 async function cloudLogout() {
-  if (!confirm('Logout cheyyala? Chats ee phone lo untayi, cloud save aagipotundi.')) return;
+  if (!confirm('Logout cheyyala? Mee chats cloud lo safe ga untayi; ee phone nundi teesestham (vere vallu chudakunda).')) return;
   try { await cloudSave(); } catch (_) {}
   try { const p = await loadPuter(); p.auth.signOut(); } catch (_) {}
-  S.puterUser = ''; S.cloudSync = false; saveSettings(); cloudBtn(); addSys('👋 Logout ayyindi. Malli `/login`.');
+  S.puterUser = ''; S.cloudSync = false; saveSettings();
+  convs = [{ id: 'c' + now(), title: 'Kotha chat', t: now(), pin: false, msgs: [] }]; curConv = convs[0].id; chat = convs[0].msgs; memory = []; todos = [];
+  saveConvs(); store.set(K.mem, memory); store.set(K.todos, todos); localStorage.removeItem('sai_local_t');
+  renderAll(); cloudBtn(); closeDrawer(); addSys('👋 Logout ayyindi. Malli login aithe mee chats anni tirigi vastayi.');
 }
 function cloudBoot() {
   const h = document.querySelector('header'), set = document.getElementById('bSet');
@@ -1009,6 +1068,163 @@ function cloudBoot() {
     setTimeout(() => addSys('👤 **Login** cheste chats auto ga cloud lo save, phone marchina vastayi. Free (Puter account). Top lo 👤 tap cheyyandi leda `/login`.'), 2500);
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.puterUser && S.cloudSync !== false) { clearTimeout(cloudTimer); cloudSave(); } });
+}
+
+/* ================= Owner: test (dev) mode + Publish to all users ================= */
+function isOwner() { return !!(S.ghToken && S.ghOwner && S.ghRepo); }
+function isDev() { return isOwner() && localStorage.getItem('sai_dev') !== '0'; }
+function cmpV(a, b) { const x = String(a || '0').split('.').map((n) => parseInt(n, 10) || 0), y = String(b || '0').split('.').map((n) => parseInt(n, 10) || 0); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; }
+function syncDevFlag() { try { if (isDev()) localStorage.setItem('sai_dev', '1'); else if (!isOwner()) localStorage.removeItem('sai_dev'); } catch (_) {} }
+async function devStatus() {
+  const out = { live: '', dev: '', coreNew: false, plugNew: false };
+  try { out.live = JSON.parse((await ghGetFile('version.json')).text).version; } catch (_) {}
+  try { out.dev = JSON.parse((await ghGetFile('dev.json')).text).version; out.coreNew = cmpV(out.dev, out.live) > 0; } catch (_) {}
+  try { const a = (await ghGetFile('plugins-dev.json')).text, b = (await ghGetFile('plugins.json').catch(() => ({ text: '[]' }))).text; out.plugNew = a.trim() !== b.trim(); } catch (_) {}
+  return out;
+}
+async function publishAll() {
+  if (!isOwner()) { addSys('🔒 Publish owner (Sai) matrame cheyyagalaru.'); return; }
+  if (busy) return;
+  setBusy(true);
+  try {
+    addSys('🚀 Test lo unna changes check chestunna…');
+    const st = await devStatus();
+    if (!st.coreNew && !st.plugNew) { addSys('✅ Publish cheyyadaniki kotha changes levu. Andaru already latest (v' + (st.live || '?') + ') lo unnaru.'); return; }
+    const bad = Object.keys(store.get('sai_plugin_bad', {}));
+    if (bad.length && !confirm('Konni features lo errors unnayi (' + bad.join(', ') + '). Ayina publish cheyyala?')) { addSys('⏸️ Publish aapesam. Errors fix ayyaka malli try cheyyandi.'); return; }
+    if (st.coreNew) {
+      const dev = await ghGetFile('app-dev.js');
+      try { new Function(dev.text); } catch (e) { throw new Error('Test version lo syntax error – publish cheyyanu: ' + e.message); }
+      if (!(await bootTest(dev.text))) throw new Error('Test version boot avvaledu – publish cheyyanu');
+      const live = await ghGetFile('app.js'); const vf = await ghGetFile('version.json');
+      await ghPutFile('app.js', dev.text, live.sha, 'Publish v' + st.dev + ' to all users');
+      await ghPutFile('version.json', JSON.stringify({ version: st.dev }, null, 2) + '\n', vf.sha, 'Publish v' + st.dev);
+    }
+    if (st.plugNew) {
+      const pd = await ghGetFile('plugins-dev.json'); let pl = null; try { pl = await ghGetFile('plugins.json'); } catch (_) {}
+      await ghPutFile('plugins.json', pd.text, pl && pl.sha, 'Publish features to all users');
+    }
+    addSys('🚀 **Publish ayyindi!** ' + (st.coreNew ? 'App v' + st.dev + ' ' : '') + (st.plugNew ? '+ kotha features ' : '') + 'andariki 1-2 min lo auto update avtundi.');
+  } catch (e) { addSys('❌ Publish fail: ' + e.message + '\nLive version maaraledu (safe).'); logHealth('warn', 'publish: ' + e.message); }
+  finally { setBusy(false); }
+}
+
+/* ================= Side bar (chats list, search, profile) ================= */
+function newChat() {
+  const cur = convs.find((c) => c.id === curConv);
+  if (cur && !cur.msgs.length) { closeDrawer(); renderChat(); return; }
+  const c = { id: 'c' + now(), title: 'Kotha chat', t: now(), pin: false, msgs: [] };
+  convs.push(c); curConv = c.id; chat = c.msgs; saveConvs(); renderChat(); closeDrawer();
+  try { $('#inp').focus(); } catch (_) {}
+}
+function openConv(id) {
+  const c = convs.find((x) => x.id === id); if (!c || busy) return;
+  { const cur = convs.find((x) => x.id === curConv); if (cur) cur.msgs = cleanChat(); }
+  curConv = id; chat = c.msgs; store.set('sai_cur', curConv); renderChat(); closeDrawer();
+}
+function convMenu(id) {
+  const c = convs.find((x) => x.id === id); if (!c) return;
+  openSheet(head('💬 ' + esc(c.title)) +
+    '<button class="btn" id="cmPin">' + (c.pin ? '📌 Unpin' : '📌 Pin') + '</button><button class="btn" id="cmRen">✏️ Rename</button><button class="btn bad" id="cmDel">🗑️ Delete</button>', (p) => {
+    $('#cmPin', p).onclick = () => { c.pin = !c.pin; saveConvs(); touchLocal(); closeSheet(); renderDrawer(); };
+    $('#cmRen', p).onclick = () => { const t = prompt('Kotha peru:', c.title); if (t && t.trim()) { c.title = t.trim().slice(0, 60); c.t = now(); saveConvs(); touchLocal(); } closeSheet(); renderDrawer(); };
+    $('#cmDel', p).onclick = () => {
+      if (!confirm('"' + c.title + '" delete cheyyala?')) return;
+      convs = convs.filter((x) => x.id !== id); deletedConvs.push(id); store.set('sai_conv_del', deletedConvs);
+      if (!convs.length) convs.push({ id: 'c' + now(), title: 'Kotha chat', t: now(), pin: false, msgs: [] });
+      if (curConv === id) { curConv = convs.slice().sort((a, b) => b.t - a.t)[0].id; chat = convs.find((x) => x.id === curConv).msgs; renderChat(); }
+      saveConvs(); touchLocal(); closeSheet(); renderDrawer();
+    };
+  });
+}
+function closeDrawer() { const d = document.getElementById('drawer'); if (d) d.classList.remove('show'); }
+function openDrawer() { buildDrawer(); renderDrawer(); document.getElementById('drawer').classList.add('show'); }
+function buildDrawer() {
+  if (document.getElementById('drawer')) return;
+  const css = document.createElement('style'); css.textContent =
+    '#drawer{position:fixed;inset:0;z-index:9;display:none}#drawer.show{display:block}#drawer .dim{position:absolute;inset:0;background:rgba(0,0,0,.55)}' +
+    '#drawer .dw{position:absolute;left:0;top:0;bottom:0;width:min(84vw,340px);background:var(--bg2);display:flex;flex-direction:column;padding-top:max(10px,env(safe-area-inset-top));box-shadow:4px 0 20px rgba(0,0,0,.4);animation:dwIn .18s ease-out}' +
+    '@keyframes dwIn{from{transform:translateX(-100%)}to{transform:none}}' +
+    '#drawer .dtop{display:flex;align-items:center;gap:6px;padding:6px 14px}#drawer .dtop b{flex:1;font-size:20px}' +
+    '#drawer .dsr{margin:4px 14px 6px;padding:9px 12px;border-radius:20px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);font:inherit;font-size:15px}' +
+    '#drawer .dscroll{flex:1;overflow-y:auto;padding:0 8px 90px}' +
+    '#drawer .dit{display:flex;align-items:center;gap:12px;width:100%;padding:11px 10px;border:0;background:none;color:var(--fg);font:inherit;font-size:16px;text-align:left;border-radius:10px;cursor:pointer}' +
+    '#drawer .dit:active,#drawer .dit.on{background:var(--bg3)}#drawer .dit .ic{width:24px;text-align:center;font-size:19px}' +
+    '#drawer .dsec{font-size:13px;color:var(--mut);margin:14px 10px 4px;font-weight:600}' +
+    '#drawer .cv{display:flex;align-items:center}#drawer .cv .dit{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block;font-size:15px}#drawer .cv .more{background:none;border:0;color:var(--mut);font-size:18px;padding:8px}' +
+    '#drawer .dbot{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:10px 14px max(12px,env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg2) 30%)}' +
+    '#drawer .newc{background:var(--acc);color:#fff;border:0;border-radius:22px;padding:11px 18px;font:inherit;font-size:16px;font-weight:600;cursor:pointer}' +
+    '#drawer .av{margin-left:auto;width:44px;height:44px;border-radius:50%;border:0;background:var(--bg3);color:var(--fg);font-weight:700;font-size:15px;cursor:pointer}' +
+    '#drawer .own{border:1px dashed var(--acc);border-radius:12px;margin:10px 4px;padding:4px}';
+  document.head.appendChild(css);
+  const d = document.createElement('div'); d.id = 'drawer';
+  d.innerHTML = '<div class="dim"></div><div class="dw"><div class="dtop"><b>🤖 Sai Agent</b><button class="ib" id="dwX">✕</button></div>' +
+    '<input class="dsr" id="dwSearch" type="search" placeholder="🔍 Chats lo vetuku…"><div class="dscroll" id="dwBody"></div>' +
+    '<div class="dbot"><button class="newc" id="dwNew">✏️ Kotha chat</button><button class="av" id="dwAv"></button></div></div>';
+  document.body.appendChild(d);
+  d.querySelector('.dim').onclick = closeDrawer; $('#dwX', d).onclick = closeDrawer; $('#dwNew', d).onclick = newChat;
+  $('#dwSearch', d).oninput = () => renderDrawer();
+  $('#dwAv', d).onclick = () => { if (S.puterUser) openProfile(); else cloudLogin(); };
+  $('#dwBody', d).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, id = b.dataset.id;
+    if (a === 'open') openConv(id); else if (a === 'more') convMenu(id);
+    else if (a === 'apps') { closeDrawer(); openApps(); } else if (a === 'img') { closeDrawer(); const i = $('#inp'); i.value = '/img '; i.focus(); }
+    else if (a === 'mem') { closeDrawer(); openMemory(); } else if (a === 'todo') { closeDrawer(); openTodos(); }
+    else if (a === 'set') { closeDrawer(); openSettings(false); } else if (a === 'health') { closeDrawer(); openHealth(); }
+    else if (a === 'voice') { S.tts = !S.tts; saveSettings(); if (!S.tts && window.speechSynthesis) speechSynthesis.cancel(); toast(S.tts ? '🔊 Voice ON – replies voice lo chepta' : '🔇 Voice OFF'); renderDrawer(); }
+    else if (a === 'lang') openLang();
+    else if (a === 'deep') { S.deepResearch = S.deepResearch === false; saveSettings(); toast(S.deepResearch ? '🔎 Deep research ON (web + news + social)' : 'Deep research OFF (fast)'); renderDrawer(); }
+    else if (a === 'dev') { localStorage.setItem('sai_dev', isDev() ? '0' : '1'); toast(isDev() ? '🧪 Test mode ON – reload chestunna' : 'Test mode OFF – live version'); setTimeout(() => location.reload(), 900); }
+    else if (a === 'pub') { closeDrawer(); if (confirm('Test lo unna anni changes ni ANDARI users ki publish cheyyala?')) publishAll(); }
+    else if (a === 'login') cloudLogin();
+  });
+}
+function openLang() {
+  openSheet(head('🌐 Reply language') + '<div class="hint">AI ee language lo simple ga cheptundi, voice kuda ide language lo.</div>' +
+    Object.keys(LANGS).map((k) => '<button class="btn' + ((S.lang || 'auto') === k ? ' pri' : '') + '" data-l="' + k + '">' + LANGS[k][0] + '</button>').join(''), (p) => {
+    p.querySelectorAll('[data-l]').forEach((b) => { b.onclick = () => { S.lang = b.dataset.l; saveSettings(); touchLocal(); closeSheet(); toast('🌐 ' + LANGS[S.lang][0]); renderDrawer(); }; });
+  });
+}
+function openProfile() {
+  openSheet(head('👤 ' + esc(S.puterUser)) + '<div class="hint">Mee chats, history, memory mee own free cloud (Puter) lo auto save avtayi. Ye phone lo login aina vastayi.</div>' +
+    '<p>💬 ' + convs.length + ' chats · ' + (isOwner() ? '👑 Owner' : 'User') + '</p><button class="btn pri" id="pfSync">☁️ Ippude sync</button><button class="btn bad" id="pfOut">🚪 Logout</button>', (p) => {
+    $('#pfSync', p).onclick = () => { closeSheet(); closeDrawer(); cloudSync(true); };
+    $('#pfOut', p).onclick = () => { closeSheet(); cloudLogout(); };
+  });
+}
+function renderDrawer() {
+  const body = document.getElementById('dwBody'); if (!body) return;
+  const q = (($('#dwSearch') || {}).value || '').trim().toLowerCase();
+  const it = (a, ic, t, on) => '<button class="dit' + (on ? ' on' : '') + '" data-a="' + a + '"><span class="ic">' + ic + '</span>' + t + '</button>';
+  let h = '';
+  if (!q) {
+    h += it('img', '🖼️', 'Images') + it('apps', '📱', 'Apps / Library') + it('mem', '🧠', 'Memory') + it('todo', '✅', 'To-dos') +
+      it('lang', '🌐', 'Language: ' + LANGS[S.lang || 'auto'][0]) + it('voice', S.tts ? '🔊' : '🔇', 'Voice explain: ' + (S.tts ? 'ON' : 'OFF'), S.tts) +
+      it('deep', '🔎', 'Deep research: ' + (S.deepResearch !== false ? 'ON' : 'OFF'), S.deepResearch !== false) + it('set', '⚙️', 'Settings') + it('health', '🩺', 'Health');
+    if (isOwner()) h += '<div class="own"><div class="dsec" style="margin-top:6px">👑 Owner (meeku matrame)</div>' + it('dev', '🧪', 'Test mode: ' + (isDev() ? 'ON' : 'OFF'), isDev()) + it('pub', '🚀', 'Publish to all users') + '</div>';
+    if (!S.puterUser) h += it('login', '👤', 'Login – chats cloud lo save');
+  }
+  const match = (c) => !q || c.title.toLowerCase().indexOf(q) > -1 || c.msgs.some((m) => String(m.content || '').toLowerCase().indexOf(q) > -1);
+  const list = convs.filter((c) => (c.msgs.length || c.id === curConv) && match(c)).sort((a, b) => b.t - a.t);
+  const row = (c) => '<div class="cv"><button class="dit' + (c.id === curConv ? ' on' : '') + '" data-a="open" data-id="' + esc(c.id) + '">' + esc(c.title || 'Kotha chat') + '</button><button class="more" data-a="more" data-id="' + esc(c.id) + '">⋯</button></div>';
+  const pins = list.filter((c) => c.pin), rest = list.filter((c) => !c.pin);
+  if (pins.length) h += '<div class="dsec">Pinned</div>' + pins.map(row).join('');
+  h += '<div class="dsec">Chats</div>' + (rest.length ? rest.map(row).join('') : '<div class="hint" style="padding:8px 10px">' + (q ? 'Emi dorakaledu' : 'Inka chats levu') + '</div>');
+  body.innerHTML = h;
+  const av = document.getElementById('dwAv');
+  if (av) { av.textContent = S.puterUser ? S.puterUser.replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || '👤' : '👤'; av.title = S.puterUser ? S.puterUser : 'Login'; }
+}
+function drawerBoot() {
+  const h = document.querySelector('header'); if (!h || document.getElementById('bMenu')) return;
+  const b = document.createElement('button'); b.className = 'ib'; b.id = 'bMenu'; b.title = 'Menu'; b.textContent = '☰'; b.onclick = openDrawer;
+  h.insertBefore(b, h.firstChild);
+  // swipe from left edge opens it
+  let sx = -1, sy = 0;
+  document.addEventListener('touchstart', (e) => { const t = e.touches[0]; sx = t.clientX < 24 ? t.clientX : -1; sy = t.clientY; }, { passive: true });
+  document.addEventListener('touchend', (e) => { if (sx < 0) return; const t = e.changedTouches[0]; if (t.clientX - sx > 70 && Math.abs(t.clientY - sy) < 60) openDrawer(); sx = -1; }, { passive: true });
+  syncDevFlag();
+  if (localStorage.getItem('sai_dev_skip') && isOwner() && localStorage.getItem('sai_dev_skip_seen') !== localStorage.getItem('sai_dev_skip')) { const v = localStorage.getItem('sai_dev_skip'); localStorage.setItem('sai_dev_skip_seen', v); setTimeout(() => addSys('⚠️ Test version v' + v + ' boot avvaledu – live version ni chupistunna. Users ki emi kaaledu. Malli cheppandi, vere vidhanga chesta.'), 1500); }
+  if (window.__SAI_DEV_VER) setTimeout(() => toast('🧪 Test version v' + window.__SAI_DEV_VER + ' (meeku matrame)', 3000), 1200);
 }
 
 async function puterChat(messages, onToken) {
@@ -1169,6 +1385,9 @@ function openApps() {
 const HELP = `**Commands**
 - \`/plugin list\` – auto ga add chesina features (off/on/del)
 - \`/login\` · \`/logout\` · \`/sync\` – login cheste chats auto cloud save
+- \`/new\` kotha chat · ☰ side bar lo anni chats
+- \`/lang telugu\` (english, hindi, tamil…) · \`/voice on\`
+- \`/publish\` – (owner) test changes andariki
 - Just cheppandi: "nee lo X feature add cheyyi" → nannu nene upgrade chesukoni, test chesi, auto ga update avtanu (Settings lo GitHub token + Gemini key kavali)
 - \`/web <question>\` – internet lo live ga vetiki cheptundi (news, results, prices). Auto ga kuda chestundi
 - \`/news <topic>\` – latest news (topic lekapothe AP/India top news)
@@ -1222,6 +1441,10 @@ async function command(text) {
     case '/login': await cloudLogin(); return true;
     case '/logout': await cloudLogout(); return true;
     case '/sync': await cloudSync(true); return true;
+    case '/new': newChat(); return true;
+    case '/publish': await publishAll(); return true;
+    case '/lang': if (arg && LANGS[arg.toLowerCase()]) { S.lang = arg.toLowerCase(); saveSettings(); addSys('🌐 Language: ' + LANGS[S.lang][0]); } else openLang(); return true;
+    case '/voice': S.tts = arg ? !/off/i.test(arg) : !S.tts; saveSettings(); addSys(S.tts ? '🔊 Voice ON' : '🔇 Voice OFF'); return true;
     default: return false; // unknown -> send to AI as normal text
   }
 }
@@ -1241,16 +1464,26 @@ function toggleMic() {
   rec.onend = () => { recOn = false; $('#mic').classList.remove('on'); if ($('#inp').value.trim() && S.autoSendVoice) send(); };
   try { rec.start(); recOn = true; $('#mic').classList.add('on'); toast('🎤 Matladandi… (' + rec.lang + ')', 1500); } catch (e) { toast('Mic start avvaledu: ' + e.message); }
 }
+const LANGS = { auto: ['Auto (user laage)', ''], tenglish: ['Tenglish', 'en-IN'], telugu: ['తెలుగు Telugu', 'te-IN'], english: ['English', 'en-IN'], hindi: ['हिंदी Hindi', 'hi-IN'], tamil: ['தமிழ் Tamil', 'ta-IN'], kannada: ['ಕನ್ನಡ Kannada', 'kn-IN'], malayalam: ['മലയാളം Malayalam', 'ml-IN'] };
+const LANG_NAME = { tenglish: 'Tenglish (Telugu words written in English letters, mixed with simple English)', telugu: 'Telugu script (తెలుగు లిపి)', english: 'simple English', hindi: 'Hindi (Devanagari script)', tamil: 'Tamil script', kannada: 'Kannada script', malayalam: 'Malayalam script' };
+function langRule() {
+  const l = S.lang || 'auto';
+  return l === 'auto' ? '' : '\n\nLANGUAGE (user selected, must follow): Always write your reply in ' + LANG_NAME[l] + ', with very simple everyday words, even if the user or the web results use another language. Keep names, numbers and code as they are.';
+}
 function speak(text) {
   try {
     if (!window.speechSynthesis) return;
     speechSynthesis.cancel();
-    const clean = text.replace(/```[\s\S]*?```/g, ' code ').replace(/[*_`#>]/g, '').slice(0, 1500);
-    const u = new SpeechSynthesisUtterance(clean);
-    u.lang = /[\u0C00-\u0C7F]/.test(clean) ? 'te-IN' : 'en-IN';
-    const v = speechSynthesis.getVoices().find((x) => x.lang && x.lang.replace('_', '-').toLowerCase().startsWith(u.lang.toLowerCase()));
-    if (v) u.voice = v;
-    speechSynthesis.speak(u);
+    const clean = text.replace(/```[\s\S]*?```/g, ' code ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/🌐 \*\*Sources:\*\*[\s\S]*$/, '').replace(/[*_`#>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 4000);
+    if (!clean) return;
+    let lang = (LANGS[S.lang] || [])[1] || '';
+    if (!lang) lang = /[\u0C00-\u0C7F]/.test(clean) ? 'te-IN' : /[\u0900-\u097F]/.test(clean) ? 'hi-IN' : /[\u0B80-\u0BFF]/.test(clean) ? 'ta-IN' : /[\u0C80-\u0CFF]/.test(clean) ? 'kn-IN' : /[\u0D00-\u0D7F]/.test(clean) ? 'ml-IN' : 'en-IN';
+    const voices = speechSynthesis.getVoices();
+    const v = voices.find((x) => x.lang && x.lang.replace('_', '-').toLowerCase() === lang.toLowerCase()) || voices.find((x) => x.lang && x.lang.toLowerCase().startsWith(lang.slice(0, 2)));
+    if (!v && lang !== 'en-IN' && !speak._warned) { speak._warned = 1; toast('🔊 Ee phone lo ' + lang + ' voice ledu – Settings → Text-to-speech lo install cheyyandi', 4000); }
+    // Android stops long speech, so speak sentence by sentence
+    const parts = clean.match(/[^.!?।\n]{1,220}[.!?।]?/g) || [clean];
+    parts.forEach((pt) => { const u = new SpeechSynthesisUtterance(pt.trim()); u.lang = lang; if (v) u.voice = v; u.rate = 1; speechSynthesis.speak(u); });
   } catch (e) { logHealth('warn', 'TTS: ' + e.message); }
 }
 
@@ -1634,7 +1867,8 @@ function runPlugin(p, code) {
 async function loadPlugins() {
   if (/preview=1/.test(location.search)) return;
   let list = [];
-  try { list = await (await fetch('plugins.json?t=' + now(), { cache: 'no-store' })).json(); } catch (_) { return; }
+  try { if (isDev()) { const r = await fetch('plugins-dev.json?t=' + now(), { cache: 'no-store' }); if (r.ok) list = await r.json(); } } catch (_) {}
+  if (!Array.isArray(list) || !list.length) { try { list = await (await fetch('plugins.json?t=' + now(), { cache: 'no-store' })).json(); } catch (_) { return; } }
   if (!Array.isArray(list)) return;
   // just-made features show at once even before GitHub Pages finishes deploying (~1 min)
   const pc = store.get('sai_plugcache', {});
@@ -1652,7 +1886,7 @@ async function upgradePlugin(what, auto) {
   setBusy(true); curAbort = new AbortController();
   try {
     let list = []; let listSha;
-    try { const f = await ghGetFile('plugins.json'); list = JSON.parse(f.text || '[]'); listSha = f.sha; } catch (e) { if (!/404/.test(e.message)) throw e; }
+    try { const f = await ghGetFile('plugins-dev.json'); list = JSON.parse(f.text || '[]'); listSha = f.sha; } catch (e) { if (!/404/.test(e.message)) throw e; try { list = JSON.parse((await ghGetFile('plugins.json')).text || '[]'); } catch (_) {} }
     // updating an existing plugin?
     let target = (auto && auto.fixPlugin) ? list.find((p) => p.name === auto.fixPlugin) : null;
     if (!target) { const low = what.toLowerCase(); target = list.find((p) => low.indexOf(p.name.replace(/-/g, ' ')) > -1 || low.indexOf(p.name) > -1) || null; }
@@ -1684,10 +1918,10 @@ async function upgradePlugin(what, auto) {
     { const pc = store.get('sai_plugcache', {}); pc[name] = { code, ver, desc, use, t: now() }; store.set('sai_plugcache', pc); }
     const entry = { name, file, desc, use, ver, on: true, t: new Date().toISOString() };
     const i = list.findIndex((p) => p.name === name); if (i > -1) list[i] = entry; else list.push(entry);
-    await ghPutFile('plugins.json', JSON.stringify(list, null, 2) + '\n', listSha, msg + ' (list)');
+    await ghPutFile('plugins-dev.json', JSON.stringify(list, null, 2) + '\n', listSha, msg + ' (test list)');
     const bad = store.get('sai_plugin_bad', {}); Object.keys(bad).forEach((k) => { if (k.indexOf(name + '@') === 0) delete bad[k]; }); store.set('sai_plugin_bad', bad);
     upgrades.push({ t: now(), msg, plugin: name, version: ver }); store.set(K.upg, upgrades.slice(-20));
-    addSys('🎉 **Ready: ' + name + '** (' + (target ? 'update' : 'kotha feature') + ', via ' + res.provider.name + ')\n' + desc + (use ? '\n👉 Ela vadali: ' + use : '') + '\nIppude pani chestundi, reload avasaram ledu. Nachakapothe `/plugin off ' + name + '`.');
+    addSys('🎉 **Ready: ' + name + '** (' + (target ? 'update' : 'kotha feature') + ', via ' + res.provider.name + ')\n' + desc + (use ? '\n👉 Ela vadali: ' + use : '') + '\nIppude meeku (test lo) pani chestundi. Bagunte ☰ → 🚀 **Publish** nokkandi – appudu andariki vastundi. Nachakapothe `/plugin off ' + name + '`.');
   } catch (e) {
     if (e.name === 'AbortError' && curAbort.signal.aborted && !(e.message || '').startsWith('Timeout')) addSys('⏹ Upgrade aapesam (stop nokkaru).');
     else if (((auto && auto.attempt) || 1) < 5) {
@@ -1709,12 +1943,12 @@ async function pluginCmd(arg) {
     return;
   }
   if (!ghReady()) { addSys('Settings lo GitHub token pettandi.'); return; }
-  const f = await ghGetFile('plugins.json'); const list = JSON.parse(f.text || '[]'); const p = list.find((x) => x.name === name);
+  let f; try { f = await ghGetFile('plugins-dev.json'); } catch (_) { f = { text: (await ghGetFile('plugins.json')).text, sha: undefined }; } const list = JSON.parse(f.text || '[]'); const p = list.find((x) => x.name === name);
   if (!p) { addSys('"' + (name || '') + '" ane feature ledu. `/plugin list` chudandi.'); return; }
   if (sub === 'del') { const pf = await ghGetFile('plugins/' + p.file).catch(() => null); if (pf) await gh('/contents/plugins/' + p.file, { method: 'DELETE', body: { message: 'remove plugin ' + name, sha: pf.sha, branch: S.ghBranch || 'main' } }); list.splice(list.indexOf(p), 1); }
   else p.on = sub !== 'off';
-  await ghPutFile('plugins.json', JSON.stringify(list, null, 2) + '\n', f.sha, 'plugin ' + sub + ' ' + name);
-  addSys('✅ ' + name + ' ' + (sub === 'del' ? 'delete chesa' : sub === 'off' ? 'off chesa' : 'on chesa') + '. App reload aithe apply avtundi.');
+  await ghPutFile('plugins-dev.json', JSON.stringify(list, null, 2) + '\n', f.sha, 'plugin ' + sub + ' ' + name);
+  addSys('✅ ' + name + ' ' + (sub === 'del' ? 'delete chesa' : sub === 'off' ? 'off chesa' : 'on chesa') + ' (test lo). Reload aithe meeku apply; andariki kavali ante ☰ → 🚀 Publish.');
 }
 
 /* ================= Auto upgrade / auto solve ================= */
@@ -1746,7 +1980,7 @@ async function autoApply(what, auto) {
   const want = store.get('sai_after_upgrade', {}).ver;
   for (let i = 0; i < 30; i++) {
     await sleep(15000);
-    try { const v = (await (await fetch('version.json?t=' + now(), { cache: 'no-store' })).json()).version; if (v === want) { addSys('🔄 v' + want + ' live ayyindi – reload chestunna…'); await sleep(1500); location.reload(); return; } } catch (_) {}
+    try { const v = (await (await fetch('dev.json?t=' + now(), { cache: 'no-store' }).then((r) => (r.ok ? r : fetch('version.json?t=' + now(), { cache: 'no-store' })))).json()).version; if (v === want) { addSys('🔄 Test v' + want + ' ready – reload chestunna…'); await sleep(1500); location.reload(); return; } } catch (_) {}
   }
 }
 function showAfterUpgrade() {
@@ -1775,7 +2009,10 @@ async function upgrade(what, auto) {
   addSys('🛠️ Upgrade: "' + what + '" – GitHub nunchi app.js testhunna…');
   setBusy(true); curAbort = new AbortController();
   try {
-    const cur = await ghGetFile('app.js');
+    let cur = await ghGetFile('app.js'); let liveVer = '1.0.0', devVer = '';
+    try { liveVer = JSON.parse((await ghGetFile('version.json')).text).version; } catch (_) {}
+    try { devVer = JSON.parse((await ghGetFile('dev.json')).text).version; } catch (_) {}
+    let devSha; try { const dv = await ghGetFile('app-dev.js'); devSha = dv.sha; if (devVer && cmpV(devVer, liveVer) > 0) cur = { text: dv.text, sha: dv.sha }; } catch (_) {}
     const lines = cur.text.split('\n').length;
     addSys('📄 app.js (' + lines + ' lines) vachindi. AI ki change adugutunna… (1-2 min pattochu)');
     const sys = 'You are an expert JavaScript engineer editing a single-file vanilla JS PWA (app.js). No libraries, no build step. ' +
@@ -1803,9 +2040,9 @@ async function upgrade(what, auto) {
     if (newSrc === cur.text) throw new Error('Emi maarpu ledu');
     try { new Function(newSrc); } catch (e) { throw new Error('Kotha code lo SYNTAX ERROR – apply cheyyanu: ' + e.message); }
     if (newSrc.indexOf('__SAI_BOOTED') === -1) throw new Error('Kotha code lo boot marker (__SAI_BOOTED) ledu – refuse');
-    const ver = await ghGetFile('version.json').catch(() => ({ text: '{"version":"1.0.0"}', sha: undefined }));
-    let oldVer = '1.0.0'; try { oldVer = JSON.parse(ver.text).version; } catch (_) {}
-    pending = { kind: 'upgrade', newSrc, oldSrc: cur.text, appSha: cur.sha, verSha: ver.sha, newVer: bumpVersion(oldVer), msg: 'Sai Agent /upgrade: ' + what.slice(0, 80), hunks, via: res.provider.name };
+    const ver = await ghGetFile('dev.json').catch(() => ({ text: '{"version":"0"}', sha: undefined }));
+    const oldVer = devVer && cmpV(devVer, liveVer) > 0 ? devVer : liveVer;
+    pending = { kind: 'upgrade', dev: true, newSrc, oldSrc: cur.text, appSha: devSha, verSha: ver.sha, newVer: bumpVersion(oldVer), msg: 'Sai Agent /upgrade: ' + what.slice(0, 80), hunks, via: res.provider.name };
     const add = newSrc.split('\n').length - lines;
     addSys('✅ AI ' + hunks.length + ' change(s) suggest chesindi (' + (add >= 0 ? '+' : '') + add + ' lines, via ' + res.provider.name + '). Syntax check pass ✔️\nKinda **Preview** chusi **Apply** nokkandi.');
     if (auto || S.autoUpgrade !== false) { setBusy(false); await autoApply(what, auto); return; }
@@ -1849,8 +2086,9 @@ async function applyPending(card) {
   setBusy(true);
   try {
     const before = await gh('/commits/' + encodeURIComponent(S.ghBranch || 'main'));
-    const r1 = await ghPutFile('app.js', pending.newSrc, pending.appSha, pending.msg);
-    const r2 = await ghPutFile('version.json', JSON.stringify({ version: pending.newVer }, null, 2) + '\n', pending.verSha, pending.msg + ' (version ' + pending.newVer + ')');
+    const r1 = await ghPutFile(pending.dev ? 'app-dev.js' : 'app.js', pending.newSrc, pending.appSha, pending.msg + (pending.dev ? ' (test)' : ''));
+    const r2 = await ghPutFile(pending.dev ? 'dev.json' : 'version.json', JSON.stringify({ version: pending.newVer }, null, 2) + '\n', pending.verSha, pending.msg + ' (' + (pending.dev ? 'test ' : 'version ') + pending.newVer + ')');
+    if (pending.dev) localStorage.setItem('sai_dev', '1');
     if (pending.kind === 'upgrade') {
       upgrades.push({ t: now(), msg: pending.msg, prevCommit: before.sha, commit: (r2.commit || r1.commit || {}).sha, version: pending.newVer });
     } else {
@@ -1858,7 +2096,7 @@ async function applyPending(card) {
     }
     if (upgrades.length > 20) upgrades = upgrades.slice(-20);
     store.set(K.upg, upgrades);
-    addSys('🚀 Commit ayyindi (v' + pending.newVer + '). GitHub Pages ~1-2 min lo deploy chestundi; app auto ga update avthundi. Problem vasthe `/rollback`.');
+    addSys(pending.dev ? '🧪 Test version v' + pending.newVer + ' save ayyindi – meeku matrame (1-2 min lo). Bagunte ☰ → 🚀 **Publish** nokkandi, appudu andariki.' : '🚀 Commit ayyindi (v' + pending.newVer + '). GitHub Pages ~1-2 min lo deploy chestundi; app auto ga update avthundi. Problem vasthe `/rollback`.');
     pending = null; if (card) card.remove();
     [90, 180, 300].forEach((s) => setTimeout(() => checkUpdate(false), s * 1000));
   } catch (e) {
@@ -1951,6 +2189,7 @@ function init() {
   // boot OK -> reset watchdog counter
   if (!PREVIEW && !LKG_MODE) localStorage.setItem('sai_boot_fails', '0');
   window.__SAI_BOOTED = true;
+  try { drawerBoot(); } catch (e) { logHealth('warn', 'drawer: ' + e.message); }
   try { cloudBoot(); } catch (e) { logHealth('warn', 'cloud: ' + e.message); }
   setTimeout(() => { loadPlugins().catch((e) => logHealth('warn', 'plugins: ' + e.message)); }, 300);
   if (!/preview=1/.test(location.search)) setTimeout(showAfterUpgrade, 800);
