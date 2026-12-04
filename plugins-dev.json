@@ -7,5 +7,14 @@
     "ver": "1796327482439",
     "on": true,
     "t": "2026-12-03T19:51:24.580Z"
+  },
+  {
+    "name": "edit-message",
+    "file": "edit-message.js",
+    "desc": "edit sent chat messages locally (Tenglish)",
+    "use": "tap ✏️ top‑bar button then tap any of your messages to edit",
+    "ver": "1796367514363",
+    "on": true,
+    "t": "2026-12-04T06:58:36.935Z"
   }
 ]
