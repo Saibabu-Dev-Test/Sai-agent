@@ -16,5 +16,14 @@
     "ver": "1796369865165",
     "on": true,
     "t": "2026-12-04T07:37:47.210Z"
+  },
+  {
+    "name": "reply-button-per-message",
+    "file": "reply-button-per-message.js",
+    "desc": "prati chat bubble lo reply button add chestundi (quick quote)",
+    "use": "message lo ↩️ button tap chesthe input lo quote ready avutundi",
+    "ver": "1796371767746",
+    "on": true,
+    "t": "2026-12-04T08:09:29.468Z"
   }
 ]
