@@ -45,7 +45,11 @@ def hf_video(scene):
 
 def ig_post(video_url, caption):
     uid, tok = os.environ['IG_USER_ID'].strip(), os.environ['IG_TOKEN'].strip()
-    g = 'https://graph.facebook.com/v21.0/'
+    g = 'https://graph.instagram.com/v21.0/'  # Instagram API with Instagram Login
+    try:  # keep the 60-day token alive (refresh each run, best effort)
+        nt = json.loads(get('https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=' + urllib.parse.quote(tok))).get('access_token')
+        if nt: tok = nt
+    except Exception as e: print('token refresh skipped', e)
     c = json.loads(get(g + uid + '/media', urllib.parse.urlencode({'media_type': 'REELS', 'video_url': video_url, 'caption': caption, 'access_token': tok}).encode()))
     cid = c['id']
     for _ in range(40):
