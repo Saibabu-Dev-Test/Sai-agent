@@ -507,7 +507,7 @@ SPECIAL TAGS (the app reads and hides them; use them exactly, each on its own li
 - [FREECHECK: now] -> when the user asks whether everything is still free / working, or to check services. Sai Agent tests every free AI, GitHub and Google setup itself and reports. It also runs automatically once a month.
 - [PHOTO: exact name in English] -> when the user wants a picture of a REAL existing person, place, building, animal or thing (e.g. "narendra modi image", "taj mahal photo", "chiranjeevi pic"). The app shows the real photo from Wikipedia. Use the full proper name (e.g. Narendra Modi). Do not use IMAGE for real people.
 - [IMAGE: detailed English image prompt] -> when the user asks to draw/generate/create/imagine a NEW AI image (art, scenes, ideas, cartoons).
-- [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a slideshow video with AI images.
+- [VIDEO: short idea/story in English] -> when the user asks to make a video/reel/short. The app makes a REAL AI motion video (not a slideshow). If the user attached their photo and wants to be a character (e.g. Lord Rama), put the character in the idea (e.g. "as Lord Rama, walking in a forest with a bow"); the app first turns them into that character with the same face, then animates it.
 - [UPGRADE: exact change in English] -> when the user asks to add/change/fix a feature, button, setting, command, design or bug IN THIS SAI AGENT APP ITSELF (e.g. "nee lo dark mode add cheyyi", "app lo calculator button pettu", "ee error fix cheyyi"). The app rewrites its own code, tests it, and updates itself automatically. Reply one short line like "Sare, ee feature add chestunna, 1 min" plus the tag. NEVER say it is already done/enabled; the app reports when it is ready. Write the change as the user's REAL goal (e.g. "stop the translate popup" means the popup must not appear, not a notification about it); if they say an earlier fix did not work, say so in the tag. Only one UPGRADE tag per reply. Note: the app is already dark themed; for "dark mode" add a light/dark theme toggle. Do NOT use it for building a separate app (use APP for that).
 - [APP: full description of the app/website/game to build] -> when the user asks to build an app, website, tool or game. The app writes and previews it.
 WHAT THIS APP CAN DO: chat, web search, local to-do reminders on this phone, memory, images, photos, short videos, build apps, self-upgrade (owner), Google Calendar add/read, Gmail read and send (send only after the user taps Send), Drive search, Contacts, Google Tasks, YouTube search (after Google connect), and a browser robot that opens any website, logs in, fills forms and reports (owner only). The app shows a Task report with real results after each action.
@@ -808,13 +808,22 @@ function addImg(d, u, fresh) {
 /* Pollinations free = 1 image / ~45s per IP. When limited it sends a "Free limit" picture with an error status,
    so load with fetch, check the status, and go to the next free option instead of showing that picture. */
 let polNext = 0;
+/* keep made images on the phone, so reopening the app shows the SAME image (free site makes a new one each time) */
+function imgCache() { try { return JSON.parse(localStorage.getItem('sai_imgcache') || '{}'); } catch (_) { return {}; } }
+function imgCacheSet(u, blob) {
+  const fr = new FileReader(); fr.onload = () => { const c = imgCache(); c[u] = { d: fr.result, t: Date.now() }; let ks = Object.keys(c).sort((x, y) => c[x].t - c[y].t);
+    while (ks.length > 40) delete c[ks.shift()];
+    for (;;) { try { localStorage.setItem('sai_imgcache', JSON.stringify(c)); break; } catch (_) { ks = Object.keys(c).sort((x, y) => c[x].t - c[y].t); if (!ks.length) break; delete c[ks.shift()]; } } };
+  fr.readAsDataURL(blob);
+}
 async function polLoad(im, u, pr, a, fresh) {
+  { const hit = imgCache()[u]; if (hit) { im.src = hit.d; if (a) { a.href = hit.d; a.download = 'sai-image.jpg'; } return; } }
   if (Date.now() < polNext && fresh) { im.dataset.fb = 0; return imgFallback(im, pr, a); }
   if (fresh) polNext = Date.now() + 46000;
   try {
     const r = await fetch(u, { mode: 'cors', credentials: 'omit' });
     const ct = r.headers.get('content-type') || '';
-    if (r.ok && ct.startsWith('image/')) { let b = await r.blob(); try { b = await cropWatermark(b); } catch (_) {} const ou = URL.createObjectURL(b); im.src = ou; if (a) { a.href = ou; a.download = 'sai-image.jpg'; } return; }
+    if (r.ok && ct.startsWith('image/')) { let b = await r.blob(); try { b = await cropWatermark(b); } catch (_) {} imgCacheSet(u, b); const ou = URL.createObjectURL(b); im.src = ou; if (a) { a.href = ou; a.download = 'sai-image.jpg'; } return; }
     const ra = parseInt(r.headers.get('retry-after') || '0', 10); polNext = Date.now() + Math.max(46, ra || 0) * 1000;
     logHealth('warn', 'Pollinations image limit (' + r.status + ') – backup ki veltunna');
   } catch (e) { logHealth('warn', 'Pollinations image: ' + e.message); }
@@ -909,7 +918,7 @@ async function send(textIn) {
   if (textIn == null) { inp.value = ''; autoGrow(); }
   if (editAt != null && textIn == null) { const at = editAt; editAt = null; setEditBar(false); if (at >= 0 && at < chat.length) { chat.splice(at); saveChat(); renderChat(); } }
   if (!chat.length) msgsEl().innerHTML = ''; // remove welcome card
-  if (/^\/(video|reel)\b/i.test(text) && attach.some((a) => a.type === 'img')) { const im = attach.find((a) => a.type === 'img'); attach = []; renderAttach(); const idea = text.replace(/^\/\w+\s*/, '') || 'gentle cinematic motion, bring this photo to life'; const um = { role: 'user', content: text, thumbs: [im.thumb], t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); await makeVideo(idea, im.full); return; }
+  if ((/^\/(video|reel)\b/i.test(text) || /\b(video|reel|short ?film|movie|scene)\b/i.test(text)) && attach.some((a) => a.type === 'img')) { const im = attach.find((a) => a.type === 'img'); attach = []; renderAttach(); const idea = text.replace(/^\/\w+\s*/, '') || 'gentle cinematic motion, bring this photo to life'; const um = { role: 'user', content: text, thumbs: [im.thumb], t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); await makeVideo(idea, im.full); return; }
   { const im = attach.find((a) => a.type === 'img'); const isEdit = /^\/(edit|vfx)\b/i.test(text) || (im && attach.length === 1 && text && !/\?\s*$/.test(text) && EDIT_RE.test(text) && !text.startsWith('/'));
     if (im && isEdit) { attach = []; renderAttach(); const instr = text.replace(/^\/(edit|vfx)\s*/i, '') || 'cinematic vfx'; const um = { role: 'user', content: text, thumbs: [im.thumb], t: now() }; chat.push(um); saveChat(); msgsEl().appendChild(bubble(um)); await editImage(instr, im.full); return; }
     if (!im && /^\/(edit|vfx)\b/i.test(text)) { addSys('📎 Mundu photo attach cheyyandi, taruvata `/edit background ni beach ga marchu` ani rayandi.'); return; } }
@@ -1198,6 +1207,7 @@ async function editImage(instr, dataUrl) {
   }
   clearInterval(tick); statusEl.remove(); statusEl = null; setBusy(false);
   if (!out) { card.innerHTML += '<div class="meta">❌ Edit avvaledu – malli try cheyyandi.</div>'; return; }
+  lastEditOut = out;
   addImg(card, out);
   const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = '✨ ' + via + (via.startsWith('Local') ? ' – AI busy/limit, free effects vaadanu' : ''); card.appendChild(meta);
   const again = document.createElement('button'); again.className = 'btn'; again.textContent = '✏️ Deenne malli edit'; again.style.marginTop = '6px';
@@ -1520,8 +1530,15 @@ async function puterVideo(idea, img) {
   const v = await p.ai.txt2vid(idea, opts);
   return v && (v.src || String(v));
 }
+let lastEditOut = null;
 async function makeVideo(idea, img) {
   if (busy) { toast('Konchem wait – inka pani avthondi'); return; }
+  // "naa photo tho nannu Ramudu ga" -> first change the person into that character (same face), then animate that picture
+  if (img && /\b(as|into|like|character|charector|role|avatar|lord|god|ramudu|ramudiga|rama|krishna|shiva|hanuman|hero|ga marchu|ga chupinchu|laaga|la)\b/i.test(idea)) {
+    lastEditOut = null;
+    await editImage('Transform this exact person into ' + idea + '. Keep the SAME face and identity, full costume and background of that character, photorealistic, cinematic film still', img);
+    if (lastEditOut) { try { const im = await loadImage(lastEditOut); const c = document.createElement('canvas'); const k = Math.min(1, 1024 / Math.max(im.width, im.height)); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); img = c.toDataURL('image/jpeg', 0.9); } catch (_) { img = lastEditOut; } }
+  }
   if (S.useHF !== false) {
     setBusy(true);
     const card = document.createElement('div'); card.className = 'msg bot'; card.innerHTML = '<b>🎬 AI Video (free HF GPU): ' + esc(idea) + '</b>';
@@ -1558,7 +1575,7 @@ async function makeVideo(idea, img) {
     card.remove();
     addSys(/insufficient/i.test(err) ? '💡 Puter free credits ee nela aipoyayi – free slideshow video chestunna.' : '⚠️ AI video avvaledu (' + err.trim().slice(0, 120) + ') – free slideshow video chestunna.');
   }
-  return makeSlideshow(idea, img);
+  addSys('🎬 Real AI video ippudu avvaledu – free GPU ee roju busy/limit. Repu malli try cheyyandi' + (S.hfToken ? '.' : ', leda Settings lo free HF token pedithe ekkuva videos vastayi.'));
 }
 async function puterPublish(app) {
   const p = await puterReady(); if (!p) throw new Error('Settings lo Puter connect cheyyandi (free) leda GitHub token pettandi');
