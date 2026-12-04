@@ -234,11 +234,11 @@ const HF_IMG_SPACE = 'black-forest-labs/FLUX.1-schnell';
 async function hfImage(prompt) {
   const base = 'https://' + HF_IMG_SPACE.toLowerCase().replace(/[\/._]/g, '-') + '.hf.space/gradio_api';
   const [w, h] = imgSize(prompt);
-  const hd = { 'Content-Type': 'application/json' }; if (S.hfToken) hd.Authorization = 'Bearer ' + S.hfToken.trim();
+  const hd = { 'Content-Type': 'application/json' }; if (S.hfToken) hd.Authorization = 'Bearer ' + hfTok();
   const r = await fetch(base + '/call/infer', { method: 'POST', headers: hd, body: JSON.stringify({ data: [prompt, 0, true, w, h, 4] }) });
   if (!r.ok) throw new Error('HF img ' + r.status);
   const { event_id } = await r.json();
-  const txt = await (await fetch(base + '/call/infer/' + event_id, { headers: S.hfToken ? { Authorization: 'Bearer ' + S.hfToken.trim() } : {} })).text();
+  const txt = await (await fetch(base + '/call/infer/' + event_id, { headers: S.hfToken ? { Authorization: 'Bearer ' + hfTok() } : {} })).text();
   const ev = [...txt.matchAll(/event: (\w+)\ndata: (.*)/g)]; const last = ev[ev.length - 1];
   if (!last || last[1] !== 'complete') throw new Error('HF img ' + ((last && last[2]) || '').slice(0, 80));
   const d = JSON.parse(last[2])[0];
@@ -691,7 +691,7 @@ async function callLLM(messages, onToken, signal, opts) {
 
 
 /* ================= Live web search (free, no key) ================= */
-const WEB_RE = /(news|vartha|varthalu|latest|today|ee roju|eeroju|ippudu|ipudu|current|recent|live|score|result|gelich|gelicha|won |winner|election|ennika|chairman|chairperson|mayor|minister|\bcm\b|\bmla\b|\bmp\b|price|rate|dhara|gold|petrol|weather|vatavaranam|varsham|match|ipl|cricket|stock|share|release|trailer|box office|collection|2025|2026|2027|who is|evaru|eppudu|when is|ఈరోజు|వార్త|ఎవరు|గెలి|ధర|ఫలిత)/i;
+const WEB_RE = /(research|parisodhan|vetuku|search|bill|chattam|\bact\b|law|delimitation|pass ayy|news|vartha|varthalu|latest|today|ee roju|eeroju|ippudu|ipudu|current|recent|live|score|result|gelich|gelicha|won |winner|election|ennika|chairman|chairperson|mayor|minister|\bcm\b|\bmla\b|\bmp\b|price|rate|dhara|gold|petrol|weather|vatavaranam|varsham|match|ipl|cricket|stock|share|release|trailer|box office|collection|2025|2026|2027|who is|evaru|eppudu|when is|ఈరోజు|వార్త|ఎవరు|గెలి|ధర|ఫలిత)/i;
 function needsWeb(t) { if (S.autoWeb === false) return false; t = String(t || ''); if (t.length < 4 || t.startsWith('/')) return false; return WEB_RE.test(t); }
 async function fetchT(url, ms) { const c = new AbortController(); const tm = setTimeout(() => c.abort(), ms || 15000); try { const r = await fetch(url, { signal: c.signal, headers: { Accept: 'text/plain' } }); if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status }); return await r.text(); } finally { clearTimeout(tm); } }
 const WQ_MAP = [[/gelich\w*|gelic\w*|win ayy\w*|winner/gi, 'winner'], [/\bevaru\b/gi, 'who'], [/\beppudu\b/gi, 'when'], [/\b(ippudu|ipudu|ee ?roju|eeroju|today)\b/gi, 'latest'], [/\bvartha(lu)?\b/gi, 'news'], [/\b(dhara|rate)\b/gi, 'price'], [/\bennika(lu)?\b/gi, 'election'], [/\bvatavaranam\b/gi, 'weather']];
@@ -986,6 +986,12 @@ async function ask(vision, aopt) {
   d.remove(); statusEl = null;
   const raw = res ? res.text : partial;
   const { text, images, notes, jobs } = processTags(raw || '');
+  // never tell the user to search himself: if the AI dodged ("teliyadu, /web ... cheyandi"), search the web now and answer
+  if (!vision && !aopt.forceWeb && !stopped && S.autoWeb !== false && /\/web\s|\/search\s|search chey|web lo (search|chud)|confirm ga teliyadu|latest (data|info)[^.]*teliyadu|i don.?t have (real.?time|current|latest)|knowledge cut/i.test(text || '')) {
+    const m = String(text).match(/\/(?:web|search)\s+([^`\n.]+)/);
+    setBusy(false);
+    return ask(false, Object.assign({}, aopt, { forceWeb: true, query: (m ? m[1] : qText).trim() || qText }));
+  }
   const srcMd = sources.length && text ? '\n\n🌐 **Sources:** ' + sources.map((r, i) => '[' + (i + 1) + '. ' + String(r.title).replace(/[\[\]]/g, '').slice(0, 50) + '](' + r.url + ')').join(' · ') : '';
   const am = { role: 'assistant', content: (text || (stopped ? '_(aapesam)_' : (notes.length ? '👇' : '…'))) + srcMd + (stopped && text ? '\n\n_(aapesam ⏹)_' : ''), images, t: now(), via: res ? res.provider.name + ' · ' + res.provider.model + webVia : 'stopped' };
   chat.push(am);
@@ -1139,7 +1145,7 @@ async function makeSlideshow(idea) {
 const EDIT_RE = /\b(edit|change|make|add|remove|replace|vfx|effect|effects|background|bg|style|convert|turn|cartoon|anime|ghibli|marchu|maarchu|cheyyi|chey|cheyyu|pettu|teeseyi|teesey|glow|neon|fire|rain|snow|cinematic|vintage|sketch|poster)\b/i;
 async function gradioCall(space, ep, data, maxMs) {
   const base = 'https://' + space.toLowerCase().replace(/[\/._]/g, '-') + '.hf.space/gradio_api';
-  const au = S.hfToken ? { Authorization: 'Bearer ' + S.hfToken.trim() } : {};
+  const au = S.hfToken ? { Authorization: 'Bearer ' + hfTok() } : {};
   const r = await fetch(base + '/call/' + ep, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, au), body: JSON.stringify({ data }) });
   if (!r.ok) throw new Error(space + ' ' + r.status);
   const { event_id } = await r.json();
@@ -1217,19 +1223,20 @@ async function editImage(instr, dataUrl) {
 }
 
 /* ================= Hugging Face free daily GPU (Wan 2.2 image-to-video) ================= */
+function hfTok() { return String(S.hfToken || '').replace(/[^\x21-\x7e]/g, ''); }
 const HF_SPACE_DEF = 'zerogpu-aoti/wan2-2-fp8da-aoti-faster';
 function hfBase() { const sp = (S.hfSpace || HF_SPACE_DEF).trim(); return 'https://' + sp.toLowerCase().replace(/[\/._]/g, '-') + '.hf.space/gradio_api'; }
 async function hfVideo(idea, img) {
   const base = hfBase();
   const imgUrl = img || ('https://image.pollinations.ai/prompt/' + encodeURIComponent(idea + ', cinematic, vertical, high detail') + '?width=480&height=' + Math.round(832 / WM_KEEP) + '&nologo=true&seed=' + Math.floor(Math.random() * 1e6));
-  const h = { 'Content-Type': 'application/json' }; if (S.hfToken) h.Authorization = 'Bearer ' + S.hfToken.trim();
+  const h = { 'Content-Type': 'application/json' }; if (S.hfToken) h.Authorization = 'Bearer ' + hfTok();
   const body = { data: [{ url: imgUrl, meta: { _type: 'gradio.FileData' } }, idea + ', smooth natural motion, cinematic', 6, '', 3.5, 1, 1, 42, true] };
   const r = await fetch(base + '/call/generate_video', { method: 'POST', headers: h, body: JSON.stringify(body) });
   if (!r.ok) throw new Error('HF ' + r.status);
   const { event_id } = await r.json();
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 300000);
   try {
-    const sr = await fetch(base + '/call/generate_video/' + event_id, { headers: S.hfToken ? { Authorization: 'Bearer ' + S.hfToken.trim() } : {}, signal: ctl.signal });
+    const sr = await fetch(base + '/call/generate_video/' + event_id, { headers: S.hfToken ? { Authorization: 'Bearer ' + hfTok() } : {}, signal: ctl.signal });
     const txt = await sr.text();
     const ev = [...txt.matchAll(/event: (\w+)\ndata: (.*)/g)];
     const last = ev[ev.length - 1];
