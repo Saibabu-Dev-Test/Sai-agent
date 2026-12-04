@@ -11,10 +11,10 @@
   {
     "name": "edit-message",
     "file": "edit-message.js",
-    "desc": "chat lo send chesina messages ki edit button add chestundi (Tenglish)",
-    "use": "each sent message kinda ✏️ button click chesi edit cheyandi (Tenglish)",
-    "ver": "1796367637450",
+    "desc": "chat lo send chesina messages ki edit command add chestundi (Tenglish)",
+    "use": "\"/edit <msgId> <newText>\" (Tenglish)",
+    "ver": "1796367675698",
     "on": true,
-    "t": "2026-12-04T07:00:39.390Z"
+    "t": "2026-12-04T07:01:17.983Z"
   }
 ]
