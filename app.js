@@ -1215,6 +1215,7 @@ function renderDrawer() {
   if (av) { av.textContent = S.puterUser ? S.puterUser.replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || '👤' : '👤'; av.title = S.puterUser ? S.puterUser : 'Login'; }
 }
 function drawerBoot() {
+  if (!document.getElementById('saiFitCss')) { const st = document.createElement('style'); st.id = 'saiFitCss'; st.textContent = 'html,body{overflow-x:hidden;max-width:100vw}#app{width:100%;overflow:hidden}header{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}header::-webkit-scrollbar{display:none}header>*{flex:none}header h1{flex:1 0 auto}#msgs{overflow-x:hidden}.msg{min-width:0}#bMenu{position:sticky;left:0;z-index:1;background:var(--bg2)}'; document.head.appendChild(st); }
   const h = document.querySelector('header'); if (!h || document.getElementById('bMenu')) return;
   const b = document.createElement('button'); b.className = 'ib'; b.id = 'bMenu'; b.title = 'Menu'; b.textContent = '☰'; b.onclick = openDrawer;
   h.insertBefore(b, h.firstChild);
