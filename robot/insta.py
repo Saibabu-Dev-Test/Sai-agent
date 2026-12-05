@@ -1,4 +1,4 @@
-"""Sai Agent - daily Instagram Reel, made by itself (free).
+"""Sai Agent - 5 a day Instagram Reel + YouTube Short, made by itself (free).
 Trending topic (Google Trends India) -> AI idea -> free AI image -> free HF GPU video -> Instagram Reel.
 Secrets (GitHub repo settings): IG_USER_ID, IG_TOKEN (Instagram professional account), HF_TOKEN (free), GROQ_KEY (free, optional)."""
 import os, re, json, time, random, urllib.parse, urllib.request, xml.etree.ElementTree as ET
@@ -43,6 +43,22 @@ def hf_video(scene):
     d = json.loads(ev[-1][1]); v = d[0].get('video', d[0]) if isinstance(d[0], dict) else d[0]
     return v.get('url') or (base + '/file=' + v['path'])
 
+def yt_post(video_url, caption, topic):
+    """YouTube Shorts upload (free YouTube Data API, ~6 uploads/day quota). Secrets: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN."""
+    form = urllib.parse.urlencode({'client_id': os.environ['YT_CLIENT_ID'].strip(), 'client_secret': os.environ['YT_CLIENT_SECRET'].strip(),
+                                   'refresh_token': os.environ['YT_REFRESH_TOKEN'].strip(), 'grant_type': 'refresh_token'}).encode()
+    at = json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
+    vid = urllib.request.urlopen(urllib.request.Request(video_url, headers={'User-Agent': 'sai-agent'}), timeout=300).read()
+    title = (re.sub(r'#\S+', '', caption).strip() or topic)[:85] + ' #Shorts'
+    tags = [t[1:] for t in re.findall(r'#\w+', caption)][:10] + ['shorts', 'ai']
+    meta = json.dumps({'snippet': {'title': title, 'description': caption + '\n#Shorts', 'tags': tags, 'categoryId': '24'},
+                       'status': {'privacyStatus': os.environ.get('YT_PRIVACY', 'public'), 'selfDeclaredMadeForKids': False}}).encode()
+    req = urllib.request.Request('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', data=meta, method='POST',
+        headers={'Authorization': 'Bearer ' + at, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'video/mp4', 'X-Upload-Content-Length': str(len(vid))})
+    loc = urllib.request.urlopen(req, timeout=60).headers['Location']
+    up = urllib.request.Request(loc, data=vid, method='PUT', headers={'Authorization': 'Bearer ' + at, 'Content-Type': 'video/mp4'})
+    with urllib.request.urlopen(up, timeout=600) as r: return json.loads(r.read())['id']
+
 def ig_post(video_url, caption):
     uid, tok = os.environ['IG_USER_ID'].strip(), os.environ['IG_TOKEN'].strip()
     g = 'https://graph.instagram.com/v21.0/'  # Instagram API with Instagram Login
@@ -72,5 +88,11 @@ if __name__ == '__main__':
         except Exception as e: print('video try', i + 1, 'failed:', e); time.sleep(60)
     if not url: raise SystemExit('video failed today (free GPU limit) - next run retries')
     print('video:', url)
-    if not os.environ.get('IG_TOKEN'): raise SystemExit('IG_TOKEN secret ledu - Instagram connect cheyyali')
-    print('posted:', ig_post(url, caption))
+    done = 0
+    if os.environ.get('YT_REFRESH_TOKEN'):
+        try: print('youtube short: https://youtube.com/shorts/' + yt_post(url, caption, topic)); done += 1
+        except Exception as e: print('youtube fail', e)
+    if os.environ.get('IG_TOKEN'):
+        try: print('instagram posted:', ig_post(url, caption)); done += 1
+        except Exception as e: print('instagram fail', e)
+    if not done: raise SystemExit('ee run lo post avvaledu - YouTube/Instagram secrets check cheyyali')
