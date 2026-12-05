@@ -46,7 +46,7 @@ def script(name, subj, lang):
 
 def image(prompt, f, w=1280, h=720):
     for k in range(6):
-        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, highly detailed, 16:9') + '?width=%d&height=%d&nologo=true&seed=%d' % (w, h, random.randint(1, 10**6))
+        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, highly detailed, 16:9') + '?width=%d&height=%d&nologo=true&seed=%d' % (w, h + 64, random.randint(1, 10**6))
         try:
             b = get(u, timeout=150, raw=True)
             if len(b) > 5000: open(f, 'wb').write(b); return f
@@ -67,7 +67,7 @@ def build(imgs, audio, clips, out='/tmp/long.mp4'):
             fc = '[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25,setsar=1,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.2f,setpts=PTS-STARTPTS,format=yuv420p,fade=in:d=0.5[v]' % seg
             subprocess.run(['ffmpeg', '-y', '-i', clips[i], '-filter_complex', fc, '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
         else:
-            fc = '[0:v]scale=3840:2160,zoompan=%s:d=%d:s=1920x1080:fps=25,setsar=1,format=yuv420p,fade=in:d=0.5[v]' % (moves[i % 4], fr)
+            fc = '[0:v]crop=iw:ih-64:0:0,scale=3840:2160,zoompan=%s:d=%d:s=1920x1080:fps=25,setsar=1,format=yuv420p,fade=in:d=0.5[v]' % (moves[i % 4], fr)
             subprocess.run(['ffmpeg', '-y', '-i', f, '-filter_complex', fc, '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
         lst.write("file '%s'\n" % o)
     lst.close()
@@ -78,9 +78,10 @@ def thumbnail(j, name, fallback):
     f = image(j.get('thumb_prompt') or name, '/tmp/thumb_raw.jpg') or fallback
     txt = re.sub(r"[^A-Za-z0-9 ?!-]", '', (j.get('thumb_text') or name)).upper()[:28]
     font = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
-    vf = ("scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=contrast=1.15:saturation=1.3,"
+    fs = min(96, int(1900 / max(len(txt), 1)))
+    vf = ("crop=iw:ih*0.92:0:0,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=contrast=1.15:saturation=1.3,"
           "drawbox=y=ih-230:w=iw:h=230:color=black@0.55:t=fill,"
-          "drawtext=fontfile=%s:text='%s':fontsize=92:fontcolor=yellow:borderw=6:bordercolor=black:x=(w-tw)/2:y=h-185" % (font, txt))
+          "drawtext=fontfile=%s:text='%s':fontsize=%d:fontcolor=yellow:borderw=6:bordercolor=black:x=(w-tw)/2:y=h-115-th/2" % (font, txt, fs))
     subprocess.run(['ffmpeg', '-y', '-i', f, '-vf', vf, '-q:v', '3', '/tmp/thumb.jpg'], check=True, capture_output=True)
     return '/tmp/thumb.jpg'
 
