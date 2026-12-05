@@ -55,9 +55,11 @@ def plan():
     return slot, code, lang, voice, subj, tag
 
 def script(subj, lang):
-    p = ('%s\nWrite a YouTube Short in %s. Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, warm storyteller voice, no emojis",'
-         ' "scenes": ["4 vivid English image prompts for vertical illustrations, Indian art style for mythology, no text, no real people faces"],'
-         ' "titles": {%s}, "description": "2 lines in English", "tags": ["8 tags"]}' %
+    era = ('Visuals MUST look like ancient India of that epic era: authentic traditional clothing (dhoti, angavastram, silk saree, uttariya), gold temple jewellery, crowns (kireetam), bows and arrows, chariots, palaces and ashrams of carved stone and wood, forests, rivers; NO modern clothes, buildings, vehicles, guns or gadgets. Each image prompt must say this explicitly. '
+           if re.search(r'Ramayan|Mahabhar|Gita', subj) else 'Images must show the topic realistically in its real setting. ')
+    p = (era + '%s\nWrite a YouTube Short in %s. Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, warm storyteller voice, no emojis",'
+         ' "scenes": ["4 vivid English image prompts, cinematic 3D animated movie style (like a high quality animated film), each one moment of the story with a clear action to animate, no text, no real people faces"],'
+         ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "titles": {%s}, "description": "2 lines in English", "tags": ["8 tags"]}' %
          (subj, lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC)))
     for _ in range(3):
         try:
@@ -81,23 +83,52 @@ def image(prompt, i):
         time.sleep(25)  # free tier: one image at a time
     return None
 
+def hf_clip(img, motion, i):
+    """Real AI animation (free HF ZeroGPU, Wan 2.2 image->video). Needs HF_TOKEN for daily free GPU quota."""
+    import base64
+    sp = os.environ.get('HF_SPACE', 'zerogpu-aoti/wan2-2-fp8da-aoti-faster')
+    base = 'https://' + re.sub(r'[/._]', '-', sp.lower()) + '.hf.space/gradio_api'
+    h = {'Content-Type': 'application/json', 'User-Agent': 'sai-agent'}
+    tok = re.sub(r'[^\x21-\x7e]', '', os.environ.get('HF_TOKEN', ''))
+    if tok: h['Authorization'] = 'Bearer ' + tok
+    b64 = 'data:image/jpeg;base64,' + base64.b64encode(open(img, 'rb').read()).decode()
+    body = json.dumps({'data': [{'url': b64, 'meta': {'_type': 'gradio.FileData'}}, motion + ', smooth natural cinematic motion, animated film', 6, '', 3.5, 1, 1, 42, True]}).encode()
+    eid = json.loads(get(base + '/call/generate_video', body, h))['event_id']
+    txt = get(base + '/call/generate_video/' + eid, None, h, timeout=400)
+    ev = re.findall(r'event: (\w+)\ndata: (.*)', txt)
+    if not ev or ev[-1][0] != 'complete': raise RuntimeError('HF: ' + (ev[-1][1][:120] if ev else txt[:120]))
+    d = json.loads(ev[-1][1]); v = d[0].get('video', d[0]) if isinstance(d[0], dict) else d[0]
+    u = v.get('url') or (base + '/file=' + v['path'])
+    f = '/tmp/clip%d.mp4' % i; open(f, 'wb').write(get(u, None, {'User-Agent': 'sai-agent', **({'Authorization': h['Authorization']} if tok else {})}, 300, raw=True))
+    return f
+
 def dur(f): return float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], capture_output=True, text=True).stdout.strip())
 
-def animate(imgs, audio, out='/tmp/short.mp4'):
-    """Animation: each picture slowly zooms / pans (alternating), smooth cross-fades, voice on top."""
+def animate(imgs, audio, clips=None, out='/tmp/short.mp4'):
+    """Each scene = real AI animated clip when available, else slow zoom/pan on the picture; smooth transitions; voice on top."""
+    clips = clips or {}
     total = min(dur(audio) + 0.8, 170); n = len(imgs); fade = 0.6
     seg = (total + fade * (n - 1)) / n; fr = int(seg * 30)
     moves = ["z='min(zoom+0.0012,1.25)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
              "z='1.25':x='(iw-iw/zoom)*on/%d':y='ih/2-(ih/zoom/2)'" % fr,
              "z='max(1.25-0.0012*on,1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
              "z='1.25':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*on/%d'" % fr]
+    segs = []
+    for i, f in enumerate(imgs):
+        o = '/tmp/seg%d.mp4' % i
+        if clips.get(i):  # animated clip: ping-pong loop to fill the scene
+            subprocess.run(['ffmpeg', '-y', '-i', clips[i], '-filter_complex', '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.2f,setpts=PTS-STARTPTS,format=yuv420p[v]' % seg,
+                            '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
+        else:
+            subprocess.run(['ffmpeg', '-y', '-i', f, '-filter_complex', '[0:v]scale=2160:3840,zoompan=%s:d=%d:s=1080x1920:fps=30,setsar=1,format=yuv420p[v]' % (moves[i % 4], fr),
+                            '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
+        segs.append(o)
     args = ['ffmpeg', '-y']
-    for f in imgs: args += ['-i', f]
+    for o in segs: args += ['-i', o]
     args += ['-i', audio]
-    fc = ''.join('[%d:v]scale=2160:3840,zoompan=%s:d=%d:s=1080x1920:fps=30,setsar=1,format=yuv420p[v%d];' % (i, moves[i % 4], fr, i) for i in range(n))
-    last = 'v0'
+    fc = ''.join('[%d:v]settb=AVTB,fps=30,format=yuv420p[s%d];' % (i, i) for i in range(n)); last = 's0'
     for i in range(1, n):
-        fc += '[%s][v%d]xfade=transition=%s:duration=%s:offset=%.2f[x%d];' % (last, i, ['fade', 'slideleft', 'circleopen', 'smoothup'][i % 4], fade, i * (seg - fade), i); last = 'x%d' % i
+        fc += '[%s][s%d]xfade=transition=%s:duration=%s:offset=%.2f[x%d];' % (last, i, ['fade', 'slideleft', 'circleopen', 'smoothup'][i % 4], fade, i * (seg - fade), i); last = 'x%d' % i
     args += ['-filter_complex', fc.rstrip(';'), '-map', '[%s]' % last, '-map', '%d:a' % n, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-shortest', out]
     subprocess.run(args, check=True, capture_output=True)
     return out
@@ -127,6 +158,10 @@ if __name__ == '__main__':
     audio = voice_mp3(j['narration'], voice)
     imgs = [f for f in (image(s, i) for i, s in enumerate(j['scenes'][:4])) if f]
     if not imgs: raise SystemExit('images failed - next run retries')
-    path = animate(imgs, audio); print('video', dur(path), 's')
+    mot = j.get('motions') or []; clips = {}
+    for i, f in enumerate(imgs):  # real animation while free GPU quota lasts
+        try: clips[i] = hf_clip(f, mot[i] if i < len(mot) else j['scenes'][i], i); print('animated scene', i)
+        except Exception as e: print('animation skipped', i, e); break
+    path = animate(imgs, audio, clips); print('video', dur(path), 's,', len(clips), 'animated scenes')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     print('uploaded: https://youtube.com/shorts/' + upload(path, j, code, tag))
