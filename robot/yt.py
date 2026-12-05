@@ -138,9 +138,10 @@ def upload(path, j, code, tag):
                                    'refresh_token': os.environ['YT_REFRESH_TOKEN'].strip(), 'grant_type': 'refresh_token'}).encode()
     at = json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
     tt = j.get('titles') or {}
-    def T(c): return ((tt.get(c) or tt.get('en') or tag).strip()[:88] + ' #Shorts')[:100]
-    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n#Shorts #' + ' #'.join(tag.split())
-    meta = {'snippet': {'title': T(code), 'description': desc[:4900], 'tags': (j.get('tags') or [])[:12] + tag.split() + ['shorts'],
+    sx = '' if os.environ.get('LONG') else ' #Shorts'
+    def T(c): return ((tt.get(c) or tt.get('en') or tag).strip()[:88] + sx)[:100]
+    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + sx.strip() + ' #' + ' #'.join(tag.split())
+    meta = {'snippet': {'title': T(code), 'description': desc[:4900], 'tags': (j.get('tags') or [])[:12] + tag.split() + ([] if sx == '' else ['shorts']),
                         'categoryId': '27', 'defaultLanguage': code, 'defaultAudioLanguage': code},
             'status': {'privacyStatus': os.environ.get('YT_PRIVACY', 'public'), 'selfDeclaredMadeForKids': False},
             'localizations': {c: {'title': T(c), 'description': desc[:4900]} for c, _ in LOC if tt.get(c)}}

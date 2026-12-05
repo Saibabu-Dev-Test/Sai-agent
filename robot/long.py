@@ -1,0 +1,117 @@
+"""Sai Agent - 2 long (~10 min) YouTube videos a day with thumbnails (all free).
+7AM IST + 7PM IST. Topics rotate: truths & facts, politics (world), Indian politics, mysteries, future technology, futuristic AI.
+Script (AI) -> voice (edge-tts, languages rotate) -> ~16 AI pictures -> moving video (ffmpeg) -> thumbnail -> YouTube."""
+import os, re, json, time, random, subprocess, urllib.parse, xml.etree.ElementTree as ET
+from yt import LANGS, LOC, get, llm, voice_mp3, dur, hf_clip, upload as _up
+
+TOPICS = [('Truths and Facts', 'surprising true facts and hidden truths most people do not know (science, history, human body, nature)'),
+          ('Politics', 'the biggest world politics story this week: what happened, why, and what may happen next'),
+          ('Indian Politics', 'the biggest Indian politics story this week: what happened, the different sides, and what it means for common people'),
+          ('Mystery', 'one famous unsolved mystery (history, ocean, space or ancient places): the facts, the theories, and what is still unknown'),
+          ('Future Technology', 'future technology that will change life in the next 10-30 years (energy, space, medicine, transport, robots)'),
+          ('Futuristic AI', 'the future of artificial intelligence: what AI can do now, what is coming, benefits, dangers and how to prepare')]
+
+def news(q):
+    try:
+        root = ET.fromstring(get('https://news.google.com/rss/search?hl=en-IN&gl=IN&ceid=IN:en&q=' + urllib.parse.quote(q)))
+        return [i.findtext('title') for i in root.iter('item')][:5]
+    except Exception as e: print('news fail', e); return []
+
+def plan():
+    day = int((time.time() - 1796495400) // 86400)  # day 0 = 2026-12-06 IST
+    h = time.gmtime().tm_hour
+    slot = {1: 0, 13: 1}.get(h, int(os.environ.get('SLOT', '0') or 0))
+    k = (day * 2 + slot) % len(TOPICS); name, about = TOPICS[k]
+    code, lang, voice = LANGS[(day + slot + 3) % len(LANGS)]
+    head = ''
+    if name in ('Politics', 'Indian Politics'):
+        hl = news('India politics' if name == 'Indian Politics' else 'world politics')
+        if hl: head = ' Latest headlines to choose from: ' + ' | '.join(hl) + '. Be neutral and factual, show all sides, no insults, no fake claims.'
+    elif name in ('Future Technology', 'Futuristic AI'):
+        hl = news('AI breakthrough' if name == 'Futuristic AI' else 'future technology breakthrough')
+        if hl: head = ' Recent news you may use: ' + ' | '.join(hl) + '.'
+    return slot, code, lang, voice, name, 'Topic: ' + about + '.' + head + ' Only true, checkable facts; if something is a theory, say it is a theory.'
+
+def script(name, subj, lang):
+    p = ('%s\nWrite a 10 minute YouTube video in %s. Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG English words for the thumbnail",'
+         ' "sections": [8 objects {"text": "spoken narration in %s, about 170 words, engaging documentary voice, no emojis, no headings", "scenes": ["2 vivid English image prompts for this part, realistic cinematic documentary photo style, no text"]}],'
+         ' "thumb_prompt": "English image prompt for a dramatic clickable thumbnail picture, no text", "titles": {%s}, "description": "4 lines in English", "tags": ["12 tags"]}' %
+         (subj, lang, lang, ', '.join('"%s": "catchy title in %s"' % (c, l) for c, l in LOC)))
+    for _ in range(4):
+        try:
+            j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
+            if len(j.get('sections') or []) >= 5: return j
+        except Exception as e: print('script retry', e)
+    raise RuntimeError('script failed')
+
+def image(prompt, f, w=1280, h=720):
+    for k in range(6):
+        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, highly detailed, 16:9') + '?width=%d&height=%d&nologo=true&seed=%d' % (w, h, random.randint(1, 10**6))
+        try:
+            b = get(u, timeout=150, raw=True)
+            if len(b) > 5000: open(f, 'wb').write(b); return f
+        except Exception as e: print('img wait', e)
+        time.sleep(25)
+    return None
+
+def build(imgs, audio, clips, out='/tmp/long.mp4'):
+    total = dur(audio) + 1.5; n = len(imgs); seg = total / n; fr = int(seg * 25)
+    moves = ["z='min(zoom+0.0006,1.2)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+             "z='1.2':x='(iw-iw/zoom)*on/%d':y='ih/2-(ih/zoom/2)'" % fr,
+             "z='max(1.2-0.0006*on,1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+             "z='1.2':x='(iw-iw/zoom)*(1-on/%d)':y='ih/2-(ih/zoom/2)'" % fr]
+    lst = open('/tmp/list.txt', 'w')
+    for i, f in enumerate(imgs):
+        o = '/tmp/lseg%d.mp4' % i
+        if clips.get(i):
+            fc = '[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25,setsar=1,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.2f,setpts=PTS-STARTPTS,format=yuv420p,fade=in:d=0.5[v]' % seg
+            subprocess.run(['ffmpeg', '-y', '-i', clips[i], '-filter_complex', fc, '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
+        else:
+            fc = '[0:v]scale=3840:2160,zoompan=%s:d=%d:s=1920x1080:fps=25,setsar=1,format=yuv420p,fade=in:d=0.5[v]' % (moves[i % 4], fr)
+            subprocess.run(['ffmpeg', '-y', '-i', f, '-filter_complex', fc, '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
+        lst.write("file '%s'\n" % o)
+    lst.close()
+    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/list.txt', '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-shortest', out], check=True, capture_output=True)
+    return out
+
+def thumbnail(j, name, fallback):
+    f = image(j.get('thumb_prompt') or name, '/tmp/thumb_raw.jpg') or fallback
+    txt = re.sub(r"[^A-Za-z0-9 ?!-]", '', (j.get('thumb_text') or name)).upper()[:28]
+    font = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+    vf = ("scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=contrast=1.15:saturation=1.3,"
+          "drawbox=y=ih-230:w=iw:h=230:color=black@0.55:t=fill,"
+          "drawtext=fontfile=%s:text='%s':fontsize=92:fontcolor=yellow:borderw=6:bordercolor=black:x=(w-tw)/2:y=h-185" % (font, txt))
+    subprocess.run(['ffmpeg', '-y', '-i', f, '-vf', vf, '-q:v', '3', '/tmp/thumb.jpg'], check=True, capture_output=True)
+    return '/tmp/thumb.jpg'
+
+def set_thumb(vid, path):
+    form = urllib.parse.urlencode({'client_id': os.environ['YT_CLIENT_ID'].strip(), 'client_secret': os.environ['YT_CLIENT_SECRET'].strip(),
+                                   'refresh_token': os.environ['YT_REFRESH_TOKEN'].strip(), 'grant_type': 'refresh_token'}).encode()
+    at = json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
+    try:
+        get('https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=' + vid, open(path, 'rb').read(), {'Authorization': 'Bearer ' + at, 'Content-Type': 'image/jpeg'})
+        print('thumbnail set')
+    except Exception as e: print('thumbnail not set (channel needs phone verification for custom thumbnails):', getattr(e, 'read', lambda: b'')()[:200] or e)
+
+if __name__ == '__main__':
+    slot, code, lang, voice, name, subj = plan()
+    print('long slot', slot, name, lang)
+    j = script(name, subj, lang)
+    text = '\n\n'.join(s['text'] for s in j['sections'])
+    print('words', len(text.split()))
+    audio = voice_mp3(text, voice, '/tmp/long_voice.mp3'); print('voice', dur(audio), 's')
+    prompts = [p for s in j['sections'] for p in (s.get('scenes') or [])[:2]][:16]
+    imgs = [f for f in (image(p, '/tmp/limg%d.jpg' % i) for i, p in enumerate(prompts)) if f]
+    if len(imgs) < 4: raise SystemExit('images failed - retry')
+    clips = {}
+    for i in range(0, min(len(imgs), 4)):  # first scenes really animated while free GPU quota lasts
+        try: clips[i] = hf_clip(imgs[i], prompts[i] + ', slow cinematic camera motion, natural movement', 100 + i); print('animated', i)
+        except Exception as e: print('animation skipped', e); break
+    path = build(imgs, audio, clips); print('video', dur(path), 's', len(imgs), 'scenes', len(clips), 'animated')
+    th = thumbnail(j, name, imgs[0])
+    if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
+    j['titles'] = {c: re.sub(r'\s*#Shorts', '', t) for c, t in (j.get('titles') or {}).items()}
+    if 'en' not in j['titles'] and j.get('title_en'): j['titles']['en'] = j['title_en']
+    os.environ['LONG'] = '1'
+    vid = _up(path, j, code, name); print('uploaded: https://youtu.be/' + vid)
+    set_thumb(vid, th)
