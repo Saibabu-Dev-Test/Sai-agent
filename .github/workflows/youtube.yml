@@ -1,0 +1,24 @@
+name: youtube-shorts
+on:
+  schedule: [{ cron: '30 3,6,9,12,15 * * *' }]   # 9AM Ramayanam, 12PM India, 3PM+6PM world, 9PM Mahabharatam/Gita (IST)
+  workflow_dispatch:
+    inputs:
+      slot: { description: '0 Ramayanam, 1 India, 2-3 world, 4 Mahabharatam/Gita', default: '0' }
+jobs:
+  short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: robot }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q edge-tts && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - env:
+          SLOT: ${{ github.event.inputs.slot }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+        run: |
+          for i in 1 2; do python robot/yt.py && exit 0; echo "retry $i"; sleep 60; done; exit 1
