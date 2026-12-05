@@ -9,7 +9,12 @@ TOPICS = [('Truths and Facts', 'surprising true facts and hidden truths most peo
           ('Indian Politics', 'the biggest Indian politics story this week: what happened, the different sides, and what it means for common people'),
           ('Mystery', 'one famous unsolved mystery (history, ocean, space or ancient places): the facts, the theories, and what is still unknown'),
           ('Future Technology', 'future technology that will change life in the next 10-30 years (energy, space, medicine, transport, robots)'),
-          ('Futuristic AI', 'the future of artificial intelligence: what AI can do now, what is coming, benefits, dangers and how to prepare')]
+          ('Futuristic AI', 'the future of artificial intelligence: what AI can do now, what is coming, benefits, dangers and how to prepare'),
+          ('AI Updates', 'the newest AI tools, models and updates this week (ChatGPT, Gemini, Claude, open source AI): what is new and how normal people can use them'),
+          ('Mobiles', 'the newest smartphones launched or coming soon (India prices, best features, camera, battery, which one to buy)'),
+          ('Smartwatches and Gadgets', 'the newest smartwatches, earbuds and gadgets: features, India prices, worth buying or not'),
+          ('New Inventions', 'amazing new inventions and discoveries from around the world this month and how they will help people'),
+          ('Tech Updates', 'the biggest technology news and app updates this week (Android, iPhone, WhatsApp, Google, Instagram) explained simply')]
 
 def news(q):
     try:
@@ -27,16 +32,17 @@ def plan():
     if name in ('Politics', 'Indian Politics'):
         hl = news('India politics' if name == 'Indian Politics' else 'world politics')
         if hl: head = ' Latest headlines to choose from: ' + ' | '.join(hl) + '. Be neutral and factual, show all sides, no insults, no fake claims.'
-    elif name in ('Future Technology', 'Futuristic AI'):
-        hl = news('AI breakthrough' if name == 'Futuristic AI' else 'future technology breakthrough')
+    elif name in ('Future Technology', 'Futuristic AI', 'AI Updates', 'Mobiles', 'Smartwatches and Gadgets', 'New Inventions', 'Tech Updates'):
+        hl = news({'Futuristic AI': 'AI breakthrough', 'AI Updates': 'new AI model launch', 'Mobiles': 'smartphone launch India', 'Smartwatches and Gadgets': 'smartwatch launch',
+                   'New Inventions': 'new invention', 'Tech Updates': 'tech news update'}.get(name, 'future technology breakthrough'))
         if hl: head = ' Recent news you may use: ' + ' | '.join(hl) + '.'
     return slot, code, lang, voice, name, 'Topic: ' + about + '.' + head + ' Only true, checkable facts; if something is a theory, say it is a theory.'
 
 def script(name, subj, lang):
-    p = ('%s\nWrite a 10 minute YouTube video in %s. Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG English words for the thumbnail",'
+    p = ('%s\nWrite a 10 minute YouTube video in %s. Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG curiosity-making English words for the thumbnail, e.g. NOBODY KNOWS THIS",'
          ' "sections": [8 objects {"text": "spoken narration in %s, about 170 words, engaging documentary voice, no emojis, no headings", "scenes": ["2 vivid English image prompts for this part, realistic cinematic documentary photo style, no text"]}],'
-         ' "thumb_prompt": "English image prompt for a dramatic clickable thumbnail picture, no text", "titles": {%s}, "description": "4 lines in English", "tags": ["12 tags"]}' %
-         (subj, lang, lang, ', '.join('"%s": "catchy title in %s"' % (c, l) for c, l in LOC)))
+         ' "thumb_prompt": "English image prompt for a viral YouTube thumbnail: one bold subject close-up, shocked or curious expression or striking object, bright saturated colors, high contrast, simple background, no text", "titles": {%s}, "description": "4 lines in English", "tags": ["15 high-search viral YouTube tags for this topic, mix of English and %s words, trending keywords people search"], "hashtags": ["3 viral hashtags without #"]}' %
+         (subj, lang, lang, ', '.join('"%s": "catchy title in %s"' % (c, l) for c, l in LOC), lang))
     for _ in range(4):
         try:
             j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))

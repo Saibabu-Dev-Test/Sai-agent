@@ -59,8 +59,8 @@ def script(subj, lang):
            if re.search(r'Ramayan|Mahabhar|Gita', subj) else 'Images must show the topic realistically in its real setting. ')
     p = (era + '%s\nWrite a YouTube Short in %s. Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, warm storyteller voice, no emojis",'
          ' "scenes": ["4 vivid English image prompts, cinematic 3D animated movie style (like a high quality animated film), each one moment of the story with a clear action to animate, no text, no real people faces"],'
-         ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "titles": {%s}, "description": "2 lines in English", "tags": ["8 tags"]}' %
-         (subj, lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC)))
+         ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "titles": {%s}, "description": "2 lines in English", "tags": ["12 high-search viral YouTube tags for this topic, mix of English and %s words"], "hashtags": ["3 viral hashtags without #"]}' %
+         (subj, lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC), lang))
     for _ in range(3):
         try:
             j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
@@ -140,8 +140,8 @@ def upload(path, j, code, tag):
     tt = j.get('titles') or {}
     sx = '' if os.environ.get('LONG') else ' #Shorts'
     def T(c): return ((tt.get(c) or tt.get('en') or tag).strip()[:88] + sx)[:100]
-    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + sx.strip() + ' #' + ' #'.join(tag.split())
-    meta = {'snippet': {'title': T(code), 'description': desc[:4900], 'tags': (j.get('tags') or [])[:12] + tag.split() + ([] if sx == '' else ['shorts']),
+    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + sx.strip() + ' #' + ' #'.join(tag.split() + [re.sub(r'\W', '', h) for h in (j.get('hashtags') or [])[:3]])
+    meta = {'snippet': {'title': T(code), 'description': desc[:4900], 'tags': (j.get('tags') or [])[:15] + tag.split() + ([] if sx == '' else ['shorts']),
                         'categoryId': '27', 'defaultLanguage': code, 'defaultAudioLanguage': code},
             'status': {'privacyStatus': os.environ.get('YT_PRIVACY', 'public'), 'selfDeclaredMadeForKids': False},
             'localizations': {c: {'title': T(c), 'description': desc[:4900]} for c, _ in LOC if tt.get(c)}}
