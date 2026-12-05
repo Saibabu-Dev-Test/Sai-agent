@@ -43,12 +43,31 @@ def hf_video(scene):
     d = json.loads(ev[-1][1]); v = d[0].get('video', d[0]) if isinstance(d[0], dict) else d[0]
     return v.get('url') or (base + '/file=' + v['path'])
 
+def slideshow(scene, out='/tmp/short.mp4'):
+    """Free fallback when HF GPU quota is over: 4 AI images -> 12s vertical zoom video (ffmpeg)."""
+    import subprocess
+    files = []
+    for i, v in enumerate(['', ', close-up detail', ', wide angle', ', dramatic lighting']):
+        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(scene + v + ', cinematic, vertical, high detail') + '?width=720&height=1280&nologo=true&seed=%d' % random.randint(1, 10**6)
+        for _ in range(3):
+            try:
+                b = urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'sai-agent'}), timeout=120).read()
+                if len(b) > 5000: f = '/tmp/s%d.jpg' % i; open(f, 'wb').write(b); files.append(f); break
+            except Exception as e: print('img fail', e); time.sleep(10)
+    if not files: raise RuntimeError('no images')
+    args = ['ffmpeg', '-y']
+    for f in files: args += ['-loop', '1', '-t', '3', '-i', f]
+    zp = ''.join('[%d:v]scale=1080:1920,zoompan=z=\'min(zoom+0.0015,1.2)\':d=90:s=1080x1920:fps=30,setsar=1[v%d];' % (i, i) for i in range(len(files)))
+    args += ['-filter_complex', zp + ''.join('[v%d]' % i for i in range(len(files))) + 'concat=n=%d:v=1:a=0,format=yuv420p[o]' % len(files), '-map', '[o]', '-c:v', 'libx264', '-preset', 'fast', out]
+    subprocess.run(args, check=True, capture_output=True)
+    return out
+
 def yt_post(video_url, caption, topic):
     """YouTube Shorts upload (free YouTube Data API, ~6 uploads/day quota). Secrets: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN."""
     form = urllib.parse.urlencode({'client_id': os.environ['YT_CLIENT_ID'].strip(), 'client_secret': os.environ['YT_CLIENT_SECRET'].strip(),
                                    'refresh_token': os.environ['YT_REFRESH_TOKEN'].strip(), 'grant_type': 'refresh_token'}).encode()
     at = json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
-    vid = urllib.request.urlopen(urllib.request.Request(video_url, headers={'User-Agent': 'sai-agent'}), timeout=300).read()
+    vid = open(video_url, 'rb').read() if video_url.startswith('/') else urllib.request.urlopen(urllib.request.Request(video_url, headers={'User-Agent': 'sai-agent'}), timeout=300).read()
     title = (re.sub(r'#\S+', '', caption).strip() or topic)[:85] + ' #Shorts'
     tags = [t[1:] for t in re.findall(r'#\w+', caption)][:10] + ['shorts', 'ai']
     meta = json.dumps({'snippet': {'title': title, 'description': caption + '\n#Shorts', 'tags': tags, 'categoryId': '24'},
@@ -85,14 +104,16 @@ if __name__ == '__main__':
     url = None
     for i in range(3):  # self-healing: retry
         try: url = hf_video(scene); break
-        except Exception as e: print('video try', i + 1, 'failed:', e); time.sleep(60)
-    if not url: raise SystemExit('video failed today (free GPU limit) - next run retries')
+        except Exception as e: print('video try', i + 1, 'failed:', e); time.sleep(30)
+    if not url:  # self-healing: free GPU busy -> AI image zoom video instead
+        try: url = slideshow(scene); print('fallback slideshow video')
+        except Exception as e: raise SystemExit('video failed (%s) - next run retries' % e)
     print('video:', url)
     done = 0
     if os.environ.get('YT_REFRESH_TOKEN'):
         try: print('youtube short: https://youtube.com/shorts/' + yt_post(url, caption, topic)); done += 1
         except Exception as e: print('youtube fail', e)
-    if os.environ.get('IG_TOKEN'):
+    if os.environ.get('IG_TOKEN') and not url.startswith('/'):
         try: print('instagram posted:', ig_post(url, caption)); done += 1
         except Exception as e: print('instagram fail', e)
     if not done: raise SystemExit('ee run lo post avvaledu - YouTube/Instagram secrets check cheyyali')
