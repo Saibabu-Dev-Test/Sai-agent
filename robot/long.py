@@ -60,7 +60,7 @@ def script(name, subj, lang):
         for _ in range(3):
             try:
                 t = llm(q); m = re.split(r'\n\s*\**SCENES\**\s*:', t, 1)
-                txt = re.sub(r'[*#]', '', m[0]).strip(); sc = [x.strip() for x in (m[1].split('|') if len(m) > 1 else [pt]) if x.strip()]
+                txt = re.sub(r'[*#]', '', m[0]).strip(); sc = [x.strip(' *') for x in (m[1].split('|') if len(m) > 1 else [pt]) if x.strip()]
                 if len(txt) > 200: secs.append({'text': txt, 'scenes': sc[:2] or [pt]}); break
             except Exception as e: print('part retry', e)
     if len(secs) < 5: raise RuntimeError('script failed')
