@@ -1,0 +1,26 @@
+name: youtube-long
+on:
+  schedule: [{ cron: '30 1,13 * * *' }]   # 7AM + 7PM IST: 10-min videos (facts, politics, Indian politics, mystery, future tech, futuristic AI)
+  workflow_dispatch:
+    inputs:
+      slot: { description: '0 = 7AM, 1 = 7PM', default: '0' }
+jobs:
+  long:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: robot }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q edge-tts && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >/dev/null
+      - env:
+          SLOT: ${{ github.event.inputs.slot }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          cd robot
+          for i in 1 2; do python long.py && exit 0; echo "retry $i"; sleep 60; done; exit 1
