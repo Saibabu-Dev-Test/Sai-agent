@@ -39,16 +39,33 @@ def plan():
     return slot, code, lang, voice, name, 'Topic: ' + about + '.' + head + ' Only true, checkable facts; if something is a theory, say it is a theory.'
 
 def script(name, subj, lang):
-    p = ('%s\nWrite a 10 minute YouTube video in %s. Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG curiosity-making English words for the thumbnail, e.g. NOBODY KNOWS THIS",'
-         ' "sections": [8 objects {"text": "spoken narration in %s, about 170 words, engaging documentary voice, no emojis, no headings", "scenes": ["2 vivid English image prompts for this part, realistic cinematic documentary photo style, no text"]}],'
-         ' "thumb_prompt": "English image prompt for a viral YouTube thumbnail: one bold subject close-up, shocked or curious expression or striking object, bright saturated colors, high contrast, simple background, no text", "titles": {%s}, "description": "4 lines in English", "tags": ["15 high-search viral YouTube tags for this topic, mix of English and %s words, trending keywords people search"], "hashtags": ["3 viral hashtags without #"]}' %
-         (subj, lang, lang, ', '.join('"%s": "catchy title in %s"' % (c, l) for c, l in LOC), lang))
+    """Step 1: small JSON (titles, tags, outline). Step 2: each part written separately (long JSON breaks)."""
+    p = ('%s\nPlan a 10 minute YouTube video in %s. Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG curiosity-making English words for the thumbnail, e.g. NOBODY KNOWS THIS",'
+         ' "outline": ["8 short English points, one per part of the video, in order"],'
+         ' "thumb_prompt": "English image prompt for a viral YouTube thumbnail: one bold subject close-up, shocked or curious expression or striking object, bright saturated colors, high contrast, simple background, no text",'
+         ' "titles": {%s}, "description": "4 lines in English", "tags": ["15 high-search viral YouTube tags, mix of English and %s words"], "hashtags": ["3 viral hashtags without #"]}' %
+         (subj, lang, ', '.join('"%s": "catchy title in %s"' % (c, l) for c, l in LOC), lang))
+    j = None
     for _ in range(4):
         try:
             j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
-            if len(j.get('sections') or []) >= 5: return j
-        except Exception as e: print('script retry', e)
-    raise RuntimeError('script failed')
+            if len(j.get('outline') or []) >= 5: break
+        except Exception as e: print('plan retry', e); j = None
+    if not j: raise RuntimeError('script failed')
+    secs = []
+    for k, pt in enumerate(j['outline'][:8]):
+        q = ('%s\nVideo title: %s. Write part %d of %d: "%s". Write ONLY the spoken narration in %s, about 170 words, engaging documentary voice, continue naturally from the previous part, '
+             'no headings, no emojis%s. Then on a new line write SCENES: followed by 2 vivid English image prompts separated by | (realistic cinematic photo style, no text).' %
+             (subj, j.get('title_en', name), k + 1, len(j['outline'][:8]), pt, lang, ', start with a strong hook' if k == 0 else (', end with a call to like and subscribe' if k == len(j['outline'][:8]) - 1 else '')))
+        for _ in range(3):
+            try:
+                t = llm(q); m = re.split(r'\n\s*\**SCENES\**\s*:', t, 1)
+                txt = re.sub(r'[*#]', '', m[0]).strip(); sc = [x.strip() for x in (m[1].split('|') if len(m) > 1 else [pt]) if x.strip()]
+                if len(txt) > 200: secs.append({'text': txt, 'scenes': sc[:2] or [pt]}); break
+            except Exception as e: print('part retry', e)
+    if len(secs) < 5: raise RuntimeError('script failed')
+    j['sections'] = secs
+    return j
 
 def image(prompt, f, w=1280, h=720):
     for k in range(6):
