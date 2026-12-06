@@ -61,5 +61,14 @@
     "ver": "1796544573600",
     "on": true,
     "t": "2026-12-06T08:09:37.898Z"
+  },
+  {
+    "name": "restore-header",
+    "file": "restore-header.js",
+    "desc": "restores original top bar layout (hamburger, robot, title + version, green dot, action icons) and adds Chat / My Stories / YouTube tabs; rem",
+    "use": "automatically runs on app start (no command needed)",
+    "ver": "1796544725544",
+    "on": true,
+    "t": "2026-12-06T08:12:08.929Z"
   }
 ]
