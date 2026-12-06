@@ -56,7 +56,7 @@ def script(name, subj, lang):
     if not j: raise RuntimeError('script failed')
     secs = []
     for k, pt in enumerate(j['outline'][:8]):
-        q = ('%s\nVideo title: %s. Write part %d of %d: "%s". Write ONLY the spoken narration in %s, about 170 words, engaging documentary voice, continue naturally from the previous part, '
+        q = ('%s\nVideo title: %s. Write part %d of %d: "%s". Write ONLY the spoken narration in %s, about 170 words, natural spoken style like a real person talking to the viewer (not bookish), short sentences, continue naturally from the previous part, '
              'no headings, no emojis%s. Then on a new line write SCENES: followed by 2 vivid English image prompts separated by | (realistic cinematic photo style, no text).' %
              (subj, j.get('title_en', name), k + 1, len(j['outline'][:8]), pt, lang, ', start with a strong hook' if k == 0 else (', end with a call to like and subscribe' if k == len(j['outline'][:8]) - 1 else '')))
         for _ in range(3):

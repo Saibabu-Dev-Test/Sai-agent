@@ -60,7 +60,7 @@ def plan():
 def script(subj, lang):
     era = ('Visuals MUST look like ancient India of that epic era: authentic traditional clothing (dhoti, angavastram, silk saree, uttariya), gold temple jewellery, crowns (kireetam), bows and arrows, chariots, palaces and ashrams of carved stone and wood, forests, rivers; NO modern clothes, buildings, vehicles, guns or gadgets. Each image prompt must say this explicitly. '
            if re.search(r'Ramayan|Mahabhar|Gita', subj) else 'Images must show the topic realistically in its real setting. ')
-    p = (era + '%s\nWrite a YouTube Short in %s. Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, warm storyteller voice, no emojis",'
+    p = (era + '%s\nWrite a YouTube Short in %s. Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, natural everyday spoken style like a real person telling a friend, short sentences, for stories include 1-2 short character lines in double quotes, no emojis",'
          ' "scenes": ["4 vivid English image prompts, cinematic 3D animated movie style (like a high quality animated film), each one moment of the story with a clear action to animate, no text, no real people faces"],'
          ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "titles": {%s}, "description": "2 lines in English", "tags": ["12 high-search viral YouTube tags for this topic, mix of English and %s words"], "hashtags": ["3 viral hashtags without #"]}' %
          (subj, lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC), lang))
