@@ -57,10 +57,11 @@ def plan():
         subj = 'Ramayanam (Valmiki Ramayana) daily series, episode %d: tell the next small part of the story in order (start from Bala Kanda for episode 1 and move forward one event per episode), with its moral.' % n
         tag = 'Ramayanam'
     elif slot == 4:
-        n = day // 2 + 1
-        subj = ('Bhagavad Gita daily series, shloka %d: explain one shloka in order (chapter and verse), its meaning and how to use it in life today.' % n) if day % 2 else \
-               ('Mahabharatam daily series, episode %d: tell the next small part of the Mahabharata story in order, with its lesson.' % n)
-        tag = 'Mahabharatam BhagavadGita'
+        subj = 'Mahabharatam daily series, episode %d: tell the next small part of the Mahabharata story in order, with its lesson. Characters act: walk, talk, fight, ride chariots.' % (day + 1)
+        tag = 'Mahabharatam'
+    elif slot == 5:
+        subj = 'Bhagavad Gita daily series, shloka %d: Krishna speaking to Arjuna on the chariot, explain one shloka in order (chapter and verse), its meaning and how to use it in life today.' % (day + 1)
+        tag = 'BhagavadGita'
     elif slot == 1:
         top = trends('IN'); topic = top[0] if top else 'India news today'
         subj = 'Top trending topic in India today: "%s". Explain simply what it is and why it is trending.' % topic; tag = 'India trending'
@@ -269,8 +270,9 @@ if __name__ == '__main__':
     imgs = [f for f in (image(s, i) for i, s in enumerate(j['scenes'][:4])) if f]
     if not imgs: raise SystemExit('images failed - next run retries')
     mot = j.get('motions') or []; clips = {}
-    for i, f in enumerate(imgs):  # real animation while free GPU quota lasts
-        try: clips[i] = hf_clip(f, mot[i] if i < len(mot) else j['scenes'][i], i); print('animated scene', i)
+    ANIM = slot in (0, 4, 5)  # full animation only for Ramayanam, Mahabharatam, Gita (free GPU is limited); news/facts = picture motion
+    for i, f in enumerate(imgs if ANIM else []):  # real animation while free GPU quota lasts
+        try: clips[i] = hf_clip(f, (mot[i] if i < len(mot) else j['scenes'][i]) + ', characters move naturally: walking, talking with lip movement, gestures, as the scene needs', i); print('animated scene', i)
         except Exception as e: print('animation skipped', i, e); break
     path = animate(imgs, audio, clips); print('video', dur(path), 's,', len(clips), 'animated scenes')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)

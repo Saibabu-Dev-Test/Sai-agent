@@ -73,8 +73,8 @@ if __name__ == '__main__':
     prompts = [p for s in j['sections'] for p in s['scenes']][:14]
     imgs = [f for f in (image(p, '/tmp/fimg%d.jpg' % i) for i, p in enumerate(prompts)) if f]
     clips = {}
-    for i in range(min(len(imgs), 6)):  # really animated scenes while free GPU lasts, else smooth camera motion
-        try: clips[i] = hf_clip(imgs[i], prompts[i] + ', characters moving and talking, animated film', 200 + i); print('animated', i)
+    for i in range(min(len(imgs), 8)):  # really animated scenes while free GPU lasts, else smooth camera motion
+        try: clips[i] = hf_clip(imgs[i], prompts[i] + ', characters moving as the scene needs: walking, running, dancing, fighting, talking with lip movement, animated film', 200 + i); print('animated', i)
         except Exception as e: print('animation skipped', e); break
     path = build(imgs, audio, clips, '/tmp/film.mp4'); print('video', dur(path), 's', len(clips), 'animated')
     th = thumbnail(j, j.get('genre', 'Short Film'), imgs[0])

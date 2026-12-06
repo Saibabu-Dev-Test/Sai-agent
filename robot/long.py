@@ -132,7 +132,7 @@ if __name__ == '__main__':
     imgs = [f for f in (image(p, '/tmp/limg%d.jpg' % i) for i, p in enumerate(prompts)) if f]
     if len(imgs) < 4: raise SystemExit('images failed - retry')
     clips = {}
-    for i in range(0, min(len(imgs), 4)):  # first scenes really animated while free GPU quota lasts
+    for i in range(0):  # facts/news videos: picture motion only, free GPU saved for stories
         try: clips[i] = hf_clip(imgs[i], prompts[i] + ', slow cinematic camera motion, natural movement', 100 + i); print('animated', i)
         except Exception as e: print('animation skipped', e); break
     path = build(imgs, audio, clips); print('video', dur(path), 's', len(imgs), 'scenes', len(clips), 'animated')
