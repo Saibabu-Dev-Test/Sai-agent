@@ -34,5 +34,14 @@
     "ver": "1796543364023",
     "on": true,
     "t": "Sun 2026-12-06 10:15 AM IST (UTC+05:30)"
+  },
+  {
+    "name": "mic-blink-stop",
+    "file": "mic-blink-stop.js",
+    "desc": "mic blinking stop",
+    "use": "none",
+    "ver": "1796568385333",
+    "on": true,
+    "t": "2026-12-06T14:46:27.116Z"
   }
 ]
