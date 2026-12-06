@@ -51,3 +51,13 @@ for attempt in range(4):
     subprocess.run(G[:1] + ['-C', st] + G[1:] + ['commit', '-qm', 'state ' + key])
     if subprocess.run(['git', '-C', st, 'push', '-q', REPO, 'state']).returncode == 0: print('state saved'); break
     print('push clash, retry'); time.sleep(5)
+
+# phone notification for every uploaded video (free ntfy app, topic sai-yt-7d8a4afb7e)
+import urllib.request
+TOPIC = os.environ.get('NTFY_TOPIC') or 'sai-yt-7d8a4afb7e'
+sc = json.load(open('/tmp/script.json')) if os.path.exists('/tmp/script.json') else {}
+for u in dict.fromkeys(re.findall(r'uploaded: (https://\S+)', log)):
+    try:
+        urllib.request.urlopen(urllib.request.Request('https://ntfy.sh/' + TOPIC, data=('🎬 ' + (sc.get('title') or key) + '\n' + u).encode(),
+            headers={'Title': 'YouTube lo upload ayyindi', 'Click': u, 'Tags': 'movie_camera', 'Priority': 'high'}), timeout=20); print('phone notification sent')
+    except Exception as e: print('notification fail', e)
