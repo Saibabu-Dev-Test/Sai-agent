@@ -42,7 +42,7 @@ jobs:
       - if: steps.due.outputs.kind != '' && steps.make.outcome != 'success'
         name: backup video if upload failed (download from run page, 7 days)
         uses: actions/upload-artifact@v4
-        with: { name: video-backup, path: /tmp/*.mp4, if-no-files-found: ignore, retention-days: 7 }
+        with: { name: video-backup, path: "/tmp/long.mp4\n/tmp/short.mp4\n/tmp/film.mp4", if-no-files-found: ignore, retention-days: 7 }
       - if: steps.due.outputs.kind != ''
         name: save state
         run: |
