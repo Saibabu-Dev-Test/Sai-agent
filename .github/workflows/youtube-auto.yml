@@ -1,6 +1,6 @@
 name: youtube-auto
 # Self-healing: wakes every 15 min; makes the earliest video due today (IST) that is not done yet.
-# 7AM long | 9AM Ramayanam | 12PM India | 3PM + 6PM world | 7PM long | 8PM animated short film | 8:30PM series episode | 9PM Mahabharatam/Gita
+# 7AM long | 9AM Ramayanam | 12PM India | 3PM + 6PM world | 7PM long | 8PM animated short film | 8:30PM series episode | 9PM Mahabharatam | 10PM Bhagavad Gita
 on:
   schedule: [{ cron: '*/15 * * * *' }]
   workflow_dispatch:
