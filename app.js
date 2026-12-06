@@ -2174,6 +2174,12 @@ function plugApi(name) {
     sheet: (title, html, onMount) => openSheet(head(esc(title)) + html, onMount),
     md: (t) => md(t), esc: (t) => esc(t), $: (q) => document.querySelector(q), $$: (q) => Array.from(document.querySelectorAll(q)),
     permission: async (kind) => { try { if (kind === 'notifications') return (await Notification.requestPermission()) === 'granted'; if (kind === 'location') return await new Promise((ok) => navigator.geolocation.getCurrentPosition(() => ok(true), () => ok(false))); if (kind === 'mic' || kind === 'camera') { const st = await navigator.mediaDevices.getUserMedia(kind === 'mic' ? { audio: true } : { video: true }); st.getTracks().forEach((t) => t.stop()); return true; } } catch (_) {} return false; },
+    // owner-only, limited GitHub access for the YouTube Robot: creator stories, video scripts, start the robot
+    github: async (path, opts) => {
+      if (!ghReady()) throw new Error('GitHub token ledu – ☰ → Settings lo GitHub token pettandi');
+      if (!/^\/contents\/(stories|scripts|thumbs)(\/[\w.-]+)?(\?ref=state)?$/.test(path) && path !== '/actions/workflows/youtube-auto.yml/dispatches') throw new Error('Ee GitHub path ki permission ledu');
+      return gh(path, opts);
+    },
     image: (prompt) => imgUrl(prompt), settings: () => Object.assign({}, S, { ghToken: undefined, groqKey: undefined, geminiKey: undefined })
   };
 }
@@ -2181,6 +2187,7 @@ const PLUG_DOC = `Plugin API (object SA is passed in; plain browser JS, no impor
 SA.addCommand(name, desc, async (argText) => {...})  // chat command like /name
 SA.addCSS(cssText)                                    // add styles (theme vars: --bg --bg2 --fg --mut --bd --acc)
 SA.addHeaderButton(emoji, title, onClick)             // small button in top bar
+SA.github(path, opts)  // owner only: /contents/stories|scripts|thumbs/... on state branch, workflow dispatch
 SA.say(markdownText)  SA.toast(text)                  // show message in chat / small popup
 SA.ask(prompt, systemOptional) -> Promise<string>      // ask the AI (free chain)
 SA.get(key, default)  SA.set(key, value)              // save data on phone (per plugin)

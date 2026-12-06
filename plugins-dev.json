@@ -29,9 +29,9 @@
   {
     "name": "youtube-robot",
     "file": "youtube-robot.js",
-    "desc": "YouTube robot em chestundo live ga chupistundi: ivvala schedule, status, live run, uploaded videos",
-    "use": "top lo 🎬 button or /yt",
-    "ver": "1796533928138",
+    "desc": "YouTube Robot: schedule, live status, Na Stories (mee story/prompt -> video), Videos (tap = full script)",
+    "use": "Top lo 🎬 tap cheyyandi, leda /yt, /story",
+    "ver": "1796535919631",
     "on": true,
     "t": "Sun 2026-12-06 10:15 AM IST (UTC+05:30)"
   }
