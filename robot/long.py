@@ -143,4 +143,4 @@ if __name__ == '__main__':
     os.environ['LONG'] = '1'
     vid = _up(path, j, code, name); print('uploaded: https://youtu.be/' + vid)
     set_thumb(vid, th)
-    captions(vid, text, dur(audio), lang, [(c, n) for c, n in LOC if c != code])  # subtitles in 7-8 other languages
+    captions(vid, text, dur(audio), lang, [(c, n) for c, n in LOC if c != code][:5])  # 5 languages: daily caption quota (10k units, 400 each) shared by 9 videos
