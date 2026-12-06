@@ -1,6 +1,7 @@
 name: youtube-auto
-# Self-healing: wakes every 15 min; makes the earliest video due today (IST) that is not done yet.
-# Starts 35-60 min early; YouTube publishes each video exactly at its time.
+# Self-healing + works ahead: each wake-up makes ONE video: a missed slot of today first (published at once), else the next
+# slot of today/tomorrow inside its make-ahead window (trending 3 h, long 8 h, epics/film/series 20 h), uploaded private with
+# publishAt = slot time, so YouTube makes it public exactly on time. If making fails, the AI doctor may patch robot code (max 2/slot/day).
 # Free time between slots: makes the creator's own stories typed in the app (stories/ on state branch).
 # 7AM long | 9AM Ramayanam | 12PM India | 3PM + 6PM world | 7PM long | 8PM animated short film | 8:30PM series episode | 9PM Mahabharatam | 10PM Bhagavad Gita
 on:
@@ -19,6 +20,8 @@ jobs:
         run: |
           git fetch -q origin state && git show origin/state:done.json > robot/done.json || echo '{}' > robot/done.json
           git show origin/state:series.json > robot/series.json 2>/dev/null || rm -f robot/series.json
+          git show origin/state:reasons.json > robot/reasons.json 2>/dev/null || echo '{}' > robot/reasons.json
+          git show origin/state:videos.json > robot/videos.json 2>/dev/null || echo '[]' > robot/videos.json
           git archive origin/state stories 2>/dev/null | tar -x -C robot 2>/dev/null || true
       - id: due
         run: cd robot && python due.py
@@ -26,7 +29,9 @@ jobs:
         uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - if: steps.due.outputs.kind != ''
-        run: pip install -q edge-tts gTTS pillow && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >/dev/null
+        run: |
+          for i in 1 2 3; do pip install -q edge-tts gTTS pillow && break; echo "pip retry $i"; sleep 15; done
+          for i in 1 2 3; do sudo apt-get install -y -qq ffmpeg fonts-dejavu-core espeak-ng >/dev/null && break; echo "apt retry $i"; sleep 15; sudo apt-get update -qq || true; done
       - if: steps.due.outputs.kind != ''
         id: make
         continue-on-error: true
@@ -35,15 +40,28 @@ jobs:
           FILM: ${{ steps.due.outputs.kind }}
           PUBLISH_AT: ${{ steps.due.outputs.publish }}
           STORY_ID: ${{ steps.due.outputs.story }}
+          TARGET_DAY: ${{ steps.due.outputs.today }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY || secrets.GEMINI_API_KEY }}
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY || secrets.OPENROUTER_API_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           cd robot
           set -o pipefail
           case "${{ steps.due.outputs.kind }}" in story) python story.py;; long) python long.py;; film|series) python film.py;; *) python yt.py;; esac 2>&1 | tee /tmp/out.log
+      - if: steps.due.outputs.kind != '' && steps.make.outcome != 'success'
+        name: AI doctor (code bug -> free AI patch, tested, committed to robot; max 2 per slot per day)
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY || secrets.GEMINI_API_KEY }}
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY || secrets.OPENROUTER_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: cd robot && python doctor.py "${{ steps.due.outputs.today }}" "${{ steps.due.outputs.key }}"
       - if: steps.due.outputs.kind != '' && steps.make.outcome != 'success'
         name: backup video if upload failed (download from run page, 7 days)
         uses: actions/upload-artifact@v4
