@@ -43,5 +43,14 @@
     "ver": "1796541032708",
     "on": true,
     "t": "2026-12-06T07:10:34.572Z"
+  },
+  {
+    "name": "greeting-remove-topbutton",
+    "file": "greeting-remove-topbutton.js",
+    "desc": "Opening screen lo “Jai Shree Ram” greeting add chestundi, top‑position button ni remove chestundi",
+    "use": "automatic (app start lo run avuthundi)",
+    "ver": "1796543601279",
+    "on": true,
+    "t": "2026-12-06T07:53:22.820Z"
   }
 ]
