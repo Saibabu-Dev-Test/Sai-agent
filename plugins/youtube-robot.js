@@ -37,6 +37,10 @@
     const b = el.querySelector('#ytr-ref'); if (b) b.onclick = () => render(el);
   }
   const open = () => SA.sheet('🎬 YouTube Robot', '<div id="ytr-box"></div>', (p) => { const el = p.querySelector('#ytr-box') || p; render(el); const iv = setInterval(() => { if (!document.body.contains(el)) return clearInterval(iv); render(el); }, 60000); });
-  SA.addHeaderButton('🎬', 'YouTube Robot', open);
+  const btn = SA.addHeaderButton('🎬', 'YouTube Robot', open);
+  // first place in the top bar (right after ☰) so it is visible without scrolling
+  const place = () => { const m = document.getElementById('bMenu'); if (btn && m && m.nextSibling !== btn) m.after(btn); };
+  place(); setTimeout(place, 1500); setTimeout(place, 5000);
+  if (!SA.get('shown', false)) { SA.set('shown', true); SA.say('🎬 **YouTube Robot tab ready** – top lo ☰ pakkana 🎬 tap cheyyandi (leda `/yt` type cheyyandi).'); }
   SA.addCommand('yt', 'YouTube robot status: /yt', async () => open());
 })();
