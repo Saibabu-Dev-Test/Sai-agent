@@ -1,6 +1,6 @@
 name: youtube-auto
 # Self-healing: wakes every 15 min; makes the earliest video due today (IST) that is not done yet.
-# 7AM long | 9AM Ramayanam | 12PM India | 3PM + 6PM world | 7PM long | 9PM Mahabharatam/Gita
+# 7AM long | 9AM Ramayanam | 12PM India | 3PM + 6PM world | 7PM long | 8PM animated short film | 8:30PM series episode | 9PM Mahabharatam/Gita
 on:
   schedule: [{ cron: '*/15 * * * *' }]
   workflow_dispatch:
@@ -16,6 +16,7 @@ jobs:
       - name: state
         run: |
           git fetch -q origin state && git show origin/state:done.json > robot/done.json || echo '{}' > robot/done.json
+          git show origin/state:series.json > robot/series.json 2>/dev/null || rm -f robot/series.json
       - id: due
         run: cd robot && python due.py
       - if: steps.due.outputs.kind != ''
@@ -28,6 +29,7 @@ jobs:
         continue-on-error: true
         env:
           SLOT: ${{ steps.due.outputs.slot }}
+          FILM: ${{ steps.due.outputs.kind }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
@@ -35,7 +37,7 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           cd robot
-          if [ "${{ steps.due.outputs.kind }}" = long ]; then python long.py; else python yt.py; fi
+          case "${{ steps.due.outputs.kind }}" in long) python long.py;; film|series) python film.py;; *) python yt.py;; esac
       - if: steps.due.outputs.kind != ''
         name: save state
         run: |
@@ -47,5 +49,5 @@ jobs:
           d = {k: v for k, v in d.items() if k >= day[:8]}; d.setdefault(day, []).append(key if ok else 'fail:' + key)
           json.dump(d, open('/tmp/done.json', 'w'))
           P
-          cd /tmp && rm -rf st && git init -q st && cd st && cp /tmp/done.json . && git checkout -q -b state && git add done.json
+          cd /tmp && rm -rf st && git init -q st && cd st && cp /tmp/done.json . && (cp $GITHUB_WORKSPACE/robot/series.json . 2>/dev/null || true) && git checkout -q -b state && git add -A
           git -c user.name="Sai Agent" -c user.email="sai-agent@users.noreply.github.com" commit -qm "state" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" state
