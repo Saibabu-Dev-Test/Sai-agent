@@ -1,6 +1,7 @@
 name: youtube-auto
 # Self-healing: wakes every 15 min; makes the earliest video due today (IST) that is not done yet.
 # Starts 35-60 min early; YouTube publishes each video exactly at its time.
+# Free time between slots: makes the creator's own stories typed in the app (stories/ on state branch).
 # 7AM long | 9AM Ramayanam | 12PM India | 3PM + 6PM world | 7PM long | 8PM animated short film | 8:30PM series episode | 9PM Mahabharatam | 10PM Bhagavad Gita
 on:
   schedule: [{ cron: '*/15 * * * *' }]
@@ -18,6 +19,7 @@ jobs:
         run: |
           git fetch -q origin state && git show origin/state:done.json > robot/done.json || echo '{}' > robot/done.json
           git show origin/state:series.json > robot/series.json 2>/dev/null || rm -f robot/series.json
+          git archive origin/state stories 2>/dev/null | tar -x -C robot 2>/dev/null || true
       - id: due
         run: cd robot && python due.py
       - if: steps.due.outputs.kind != ''
@@ -32,6 +34,7 @@ jobs:
           SLOT: ${{ steps.due.outputs.slot }}
           FILM: ${{ steps.due.outputs.kind }}
           PUBLISH_AT: ${{ steps.due.outputs.publish }}
+          STORY_ID: ${{ steps.due.outputs.story }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
@@ -40,29 +43,20 @@ jobs:
         run: |
           cd robot
           set -o pipefail
-          case "${{ steps.due.outputs.kind }}" in long) python long.py;; film|series) python film.py;; *) python yt.py;; esac 2>&1 | tee /tmp/out.log
+          case "${{ steps.due.outputs.kind }}" in story) python story.py;; long) python long.py;; film|series) python film.py;; *) python yt.py;; esac 2>&1 | tee /tmp/out.log
       - if: steps.due.outputs.kind != '' && steps.make.outcome != 'success'
         name: backup video if upload failed (download from run page, 7 days)
         uses: actions/upload-artifact@v4
         with: { name: video-backup, path: "/tmp/long.mp4\n/tmp/short.mp4\n/tmp/film.mp4", if-no-files-found: ignore, retention-days: 7 }
       - if: steps.due.outputs.kind != ''
-        name: save state
-        run: |
-          cd robot
-          python - <<'P'
-          import json
-          d = json.load(open('done.json')); day = '${{ steps.due.outputs.today }}'; key = '${{ steps.due.outputs.key }}'
-          ok = '${{ steps.make.outcome }}' == 'success'
-          d = {k: v for k, v in d.items() if k >= day[:8]}; d.setdefault(day, []).append(key if ok else 'fail:' + key)
-          json.dump(d, open('/tmp/done.json', 'w'))
-          import re, subprocess, time
-          try: v = json.loads(subprocess.run(['git', 'show', 'origin/state:videos.json'], capture_output=True, text=True).stdout or '[]')
-          except Exception: v = []
-          log = open('/tmp/out.log', errors='ignore').read() if __import__('os').path.exists('/tmp/out.log') else ''
-          tm = re.search(r'(?:title|long slot \d+|slot \d+)[: ]+(.{3,90})', log)
-          for u in re.findall(r'uploaded: (https://\S+)', log):
-              v.append({'day': day, 'key': key, 'url': u, 'title': tm.group(1).strip() if tm else key, 'time': time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 19800))})
-          json.dump(v[-60:], open('/tmp/videos.json', 'w'))
-          P
-          cd /tmp && rm -rf st && git init -q st && cd st && cp /tmp/done.json /tmp/videos.json . && (cp $GITHUB_WORKSPACE/robot/series.json . 2>/dev/null || true) && git checkout -q -b state && git add -A
-          git -c user.name="Sai Agent" -c user.email="sai-agent@users.noreply.github.com" commit -qm "state" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" state
+        name: save state (keeps the creator's stories)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: cd robot && python save_state.py "${{ steps.due.outputs.today }}" "${{ steps.due.outputs.key }}" "${{ steps.make.outcome }}"
+      - name: thumbnail test (3 styles per long video, best one stays)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: cd robot && python3 ab.py
