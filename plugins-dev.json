@@ -52,5 +52,14 @@
     "ver": "1796543601279",
     "on": true,
     "t": "2026-12-06T07:53:22.820Z"
+  },
+  {
+    "name": "top-bar-sai-agent",
+    "file": "top-bar-sai-agent.js",
+    "desc": "adds top bar with “Sai Agent” title, version label and shows all existing tabs (Tenglish)",
+    "use": "automatic – appears on app start, no command needed (Tenglish)",
+    "ver": "1796544573600",
+    "on": true,
+    "t": "2026-12-06T08:09:37.898Z"
   }
 ]
