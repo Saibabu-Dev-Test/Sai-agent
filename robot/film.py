@@ -1,10 +1,11 @@
 """Sai Agent - daily animated short films + a never-ending series (all free, all own content).
 8:00 PM IST short film (genre rotates every day), 8:30 PM IST next episode of the running series.
-Story (AI) -> narrator + character voices -> AI pictures in one animated style -> moving video -> thumbnail -> YouTube + subtitles."""
+Story (AI) -> narrator + character voices -> 1920x1080 AI pictures in one animated style (~1 per 10 s) -> still pictures (no zoom) + crossfades,
+real AI animation for the first scenes while free GPU lasts -> thumbnail -> YouTube + subtitles."""
 import os, re, json, time
-from yt import LANGS, LOC, llm, voice_mp3, dur, hf_clip, captions, MALE, talk, day_index, upload as _up
+from yt import LANGS, LOC, llm, voice_mp3, dur, hf_clip, captions, MALE, talk, day_index, pictures, fill, upload as _up
 import heal
-from long import image, build, thumbnail, set_thumb
+from long import image, build, thumbnail, set_thumb, section_prompts
 
 GENRES = ['Motivational', 'Comedy', 'Suspense Thriller', 'Horror', 'Murder Mystery', 'Romance', 'Strong Girl Hero (female lead)', 'Family Emotional',
           'Sci-Fi', 'Action Adventure', 'Fantasy', 'Crime Investigation', 'Village Drama', 'Friendship', 'Ghost Comedy', 'Survival']
@@ -46,14 +47,14 @@ def story(kind, day, lang, series):
     secs = []; out = j['outline'][:7]
     for k, pt in enumerate(out):
         q = ('%s\n%s\nTitle: %s. Characters: %s. Write scene %d of %d: "%s". ONLY the spoken story in %s, about 150 words, narrator plus short character lines in double quotes, continue naturally%s. '
-             'Then on a new line write SCENES: and 2 English image prompts separated by | (same characters, same look, %s, no text).' %
+             'Then on a new line write SCENES: and 4 different English image prompts in story order separated by | (same characters, same look, %s, no text).' %
              (head, RULES_TALK(lang), j.get('title_en'), j.get('characters', ''), k + 1, len(out), pt, lang,
               ', start with a gripping hook' if k == 0 else (', end with a strong ending line and ask viewers to like, subscribe and comment' if k == len(out) - 1 else ''), STYLE))
         for _ in range(3):
             try:
                 t = llm(q); m = re.split(r'\n\s*\**SCENES\**\s*:', t, 1)
                 txt = re.sub(r'[*#]', '', m[0]).strip(); sc = [x.strip(' *') + ', ' + STYLE for x in (m[1].split('|') if len(m) > 1 else [pt]) if x.strip()]
-                if len(txt) > 150: secs.append({'text': txt, 'scenes': sc[:2]}); break
+                if len(txt) > 150: secs.append({'text': txt, 'scenes': sc[:4]}); break
             except Exception as e: print('scene retry', e)
     if len(secs) < 4: raise RuntimeError('story failed')
     j['sections'] = secs
@@ -73,14 +74,16 @@ if __name__ == '__main__':
     print(kind, j.get('genre'), j.get('title_en'), lang)
     text = '\n\n'.join(s['text'] for s in j['sections']); print('words', len(text.split()))
     audio = voice_mp3(text, MALE.get(code, voice), '/tmp/film_voice.mp3')
-    prompts = [p for s in j['sections'] for p in s['scenes']][:14]
-    imgs = [f for f in (image(p, '/tmp/fimg%d.jpg' % i) for i, p in enumerate(prompts)) if f]
+    prompts = section_prompts(j['sections'], dur(audio), 10.0); print('pictures needed:', len(prompts))
+    imgs = pictures(lambda p, i: image(p, '/tmp/fimg%d.jpg' % i), prompts, len(prompts), 4, float(os.environ.get('LONG_IMG_BUDGET', '2100')))
+    if len(imgs) < 4: raise SystemExit('images failed - retry')
+    imgs = fill(imgs, min(len(prompts), max(len(imgs), 16)))
     clips = {}; os.environ['LIPSYNC'] = '1'
     for i in range(min(len(imgs), 8)):  # really animated scenes while free GPU lasts, else smooth camera motion
         try: clips[i] = hf_clip(imgs[i], prompts[i] + ', characters moving as the scene needs: walking, running, dancing, fighting, talking with lip movement, animated film', 200 + i); print('animated', i)
         except Exception as e: print('animation skipped', e); break
-    path = heal.video(lambda: build(imgs, audio, clips, '/tmp/film.mp4'), imgs, audio, '/tmp/film.mp4', 1920, 1080, 25); print('video', dur(path), 's', len(clips), 'animated')
-    path = heal.ensure_video(path, imgs, audio, 1920, 1080, 25, j.get('genre', ''), [j.get('title_en', '')], code)  # never upload a black video
+    path = heal.video(lambda: build(imgs, audio, clips, '/tmp/film.mp4'), imgs, audio, '/tmp/film.mp4', 1920, 1080, 30); print('video', dur(path), 's', len(imgs), 'pictures', len(clips), 'animated')
+    path = heal.ensure_video(path, imgs, audio, 1920, 1080, 30, j.get('genre', ''), [j.get('title_en', '')], code)  # never upload a black video
     th = thumbnail(j, j.get('genre', 'Short Film'), imgs[0], code, imgs[1:], ('EP %d' % ep) if kind == 'series' else 'SHORT FILM')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     if 'en' not in j['titles']: j['titles']['en'] = j['title_en']

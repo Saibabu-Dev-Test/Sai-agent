@@ -283,9 +283,14 @@ def image(prompt, i, w=1080, h=1920):
     return backup_image(prompt + ', cinematic, vibrant, sharp focus, highly detailed', '/tmp/img%d.jpg' % i, w, h)
 
 def expand(prompts, n):
-    """n different picture prompts from the AI's scene list: each scene again from another angle / shot."""
-    prompts = [p for p in prompts if p and str(p).strip()] or ['beautiful cinematic scene']
-    return [str(prompts[k % len(prompts)]) + VARIANTS[(k // len(prompts)) % len(VARIANTS)] for k in range(n)]
+    """n different picture prompts from the AI's scene list, kept in story order: a scene that must cover more time
+    gets extra pictures of itself from another angle / shot (never the same picture twice in a row)."""
+    prompts = [str(p) for p in prompts if p and str(p).strip()] or ['beautiful cinematic scene']
+    out, seen = [], {}
+    for k in range(n):
+        i = min(len(prompts) - 1, k * len(prompts) // max(n, 1)); v = seen.get(i, 0); seen[i] = v + 1
+        out.append(prompts[i] + VARIANTS[v % len(VARIANTS)])
+    return out
 
 def pictures(make, prompts, need, minimum=4, budget=IMG_BUDGET):
     """Make up to `need` pictures within the time budget; after it, reuse the ones we have (never blocks the run)."""

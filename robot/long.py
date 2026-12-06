@@ -1,8 +1,8 @@
 """Sai Agent - 2 long (~10 min) YouTube videos a day with thumbnails (all free).
 7AM IST + 7PM IST. Topics rotate: truths & facts, politics (world), Indian politics, mysteries, future technology, futuristic AI.
-Script (AI) -> voice (edge-tts, languages rotate) -> ~16 AI pictures -> moving video (ffmpeg) -> thumbnail -> YouTube."""
+Script (AI) -> voice (edge-tts) -> 1920x1080 hi-res pictures (~1 per 12 s, max 48) -> still pictures (no zoom) + crossfades, sharp encode -> thumbnail -> YouTube."""
 import os, re, json, time, random, subprocess, urllib.parse, xml.etree.ElementTree as ET
-from yt import LANGS, LOC, get, llm, voice_mp3, dur, hf_clip, clean, captions, talk, day_index, upload as _up
+from yt import LANGS, LOC, get, llm, voice_mp3, dur, hf_clip, clean, captions, talk, day_index, expand, pictures, fill, upload as _up
 import heal
 
 TOPICS = [('Truths and Facts', 'surprising true facts and hidden truths most people do not know (science, history, human body, nature)'),
@@ -61,7 +61,7 @@ def story_long(name, st, lang):
         if secs and len(cur.split()) < 40: secs[-1] += '\n' + cur
         else: secs.append(cur)
     style = 'cinematic 3D animated film style, same character looks in every picture' if film else 'realistic cinematic photo style'
-    p = ("The creator's own story in %s, in %d numbered parts:\n%s\nCreator title: %s\nReply ONLY JSON: {\"scenes\": [[\"2 vivid English image prompts for part 1, %s, no text\"], ... one pair per part, %d pairs],"
+    p = ("The creator's own story in %s, in %d numbered parts:\n%s\nCreator title: %s\nReply ONLY JSON: {\"scenes\": [[\"4 different vivid English image prompts for part 1 in story order, %s, no text\"], ... one list per part, %d lists],"
          " \"title_en\": \"English title, max 60 chars\", \"thumb_text\": \"2-4 BIG English words\", \"thumb_prompt\": \"English prompt: dramatic close-up of the main subject, bright colors, no text\","
          " \"titles\": {%s}, \"description\": \"3-4 lines in English, first person as the creator (I wrote this story...), no clickbait\", \"tags\": [\"25 YouTube tags that match this story\"], \"hashtags\": [\"8 hashtags without # that match this story\"]}" %
          (lang, len(secs), '\n'.join('%d. %s' % (i + 1, x[:700]) for i, x in enumerate(secs)), name, style, len(secs), ', '.join('"%s": "the creator title in %s"' % (c, n) for c, n in LOC)))
@@ -72,7 +72,7 @@ def story_long(name, st, lang):
             if j.get('scenes'): break
         except Exception as e: print('story plan retry', e); j = {}
     sc = j.get('scenes') or []
-    j['sections'] = [{'text': x, 'scenes': (sc[i] if i < len(sc) and isinstance(sc[i], list) else [name + ', ' + style])[:2]} for i, x in enumerate(secs)]
+    j['sections'] = [{'text': x, 'scenes': (sc[i] if i < len(sc) and isinstance(sc[i], list) else [name + ', ' + style])[:4]} for i, x in enumerate(secs)]
     j.setdefault('title_en', name); j.setdefault('titles', {})
     return j
 
@@ -94,51 +94,53 @@ def script(name, subj, lang):
     secs = []
     for k, pt in enumerate(j['outline'][:8]):
         q = ('%s\nVideo title: %s. Write part %d of %d: "%s". Write ONLY the spoken narration in %s, about 170 words, continue naturally from the previous part, '
-             'no headings, no emojis%s.%s Then on a new line write SCENES: followed by 2 vivid English image prompts separated by | (realistic cinematic photo style, no text, NO real identifiable person or face - show places, objects, symbols, crowds from behind).' %
+             'no headings, no emojis%s.%s Then on a new line write SCENES: followed by 4 different vivid English image prompts separated by |, in the order the narration talks about them (realistic cinematic photo style, no text, NO real identifiable person or face - show places, objects, symbols, crowds from behind).' %
              (subj, j.get('title_en', name), k + 1, len(j['outline'][:8]), pt, lang, ', start with a strong hook' if k == 0 else (', end with a call to like and subscribe' if k == len(j['outline'][:8]) - 1 else ''), talk(lang)))
         for _ in range(3):
             try:
                 t = llm(q); m = re.split(r'\n\s*\**SCENES\**\s*:', t, 1)
                 txt = re.sub(r'[*#]', '', m[0]).strip(); sc = [x.strip(' *') for x in (m[1].split('|') if len(m) > 1 else [pt]) if x.strip()]
-                if len(txt) > 200: secs.append({'text': txt, 'scenes': sc[:2] or [pt]}); break
+                if len(txt) > 200: secs.append({'text': txt, 'scenes': sc[:4] or [pt]}); break
             except Exception as e: print('part retry', e)
     if len(secs) < 5: raise RuntimeError('script failed')
     j['sections'] = secs
     return j
 
-def image(prompt, f, w=1280, h=720):
+def image(prompt, f, w=1920, h=1080):
+    """Full-HD 16:9 picture (1920x1080) from Pollinations; backups keep the same shape."""
     for k in range(3):
-        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, highly detailed, 16:9') + '?width=%d&height=%d&nologo=true&seed=%d' % (w, h + 64, random.randint(1, 10**6))
+        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, sharp focus, highly detailed, 4k, 16:9') + '?width=%d&height=%d&nologo=true&enhance=true&seed=%d' % (w, h + 64, random.randint(1, 10**6))
         try:
-            b = get(u, timeout=150, raw=True)
+            b = get(u, timeout=180, raw=True)
             if len(b) > 5000: open(f + '.raw', 'wb').write(b); return clean(f + '.raw', f, w, h)
         except Exception as e: print('img wait', e)
         if k < 2: time.sleep(46)  # free tier: 1 image every 45 s per IP
     from yt import backup_image
-    return backup_image(prompt + ', cinematic, highly detailed', f, w, h)
+    return backup_image(prompt + ', cinematic, sharp focus, highly detailed', f, w, h)
 
 def build(imgs, audio, clips, out='/tmp/long.mp4'):
-    total = dur(audio) + 1.5; n = len(imgs); seg = total / n; fr = int(seg * 25)
-    moves = ["z='min(zoom+0.0006,1.2)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-             "z='1.2':x='(iw-iw/zoom)*on/%d':y='ih/2-(ih/zoom/2)'" % fr,
-             "z='max(1.2-0.0006*on,1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-             "z='1.2':x='(iw-iw/zoom)*(1-on/%d)':y='ih/2-(ih/zoom/2)'" % fr]
-    lst = open('/tmp/list.txt', 'w'); nls = 0
-    for i, f in enumerate(imgs):
-        o = '/tmp/lseg%d.mp4' % i
-        if clips.get(i):
-            fc = '[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25,setsar=1,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.2f,setpts=PTS-STARTPTS,fade=in:d=0.5,scale=out_range=tv,format=yuv420p[v]' % seg
-            subprocess.run(['ffmpeg', '-y', '-i', clips[i], '-filter_complex', fc, '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-color_range', 'tv', o], check=True, capture_output=True)
+    """Pictures shown STILL and fully visible (fitted on a blurred copy, no zoom / pan), crossfades, voice on top.
+    Scenes with a real AI-animated clip use the clip (fitted the same way). 1920x1080, 30 fps, sharp encode."""
+    fade = 0.8; total = dur(audio) + 1.5; n = len(imgs); L = (total + fade * (n - 1)) / n
+    items = list(imgs); nls = 0
+    for i, c in sorted((clips or {}).items()):
+        if i >= n or not c: continue
+        try:
+            seg = heal._clip_seg(c, '/tmp/lcseg%d.mp4' % i, 1920, 1080, 30, L)
             if os.environ.get('LIPSYNC') and nls < int(os.environ.get('LIPSYNC_MAX', '3')):
                 from yt import lipsync
-                o2 = lipsync(o, audio, i * seg, i); nls += o2 != o; o = o2
-        else:
-            fc = '[0:v]scale=3840:2160,zoompan=%s:d=%d:s=1920x1080:fps=25,setsar=1,fade=in:d=0.5,scale=out_range=tv,format=yuv420p[v]' % (moves[i % 4], fr)
-            subprocess.run(['ffmpeg', '-y', '-i', f, '-filter_complex', fc, '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-color_range', 'tv', o], check=True, capture_output=True)
-        lst.write("file '%s'\n" % o)
-    lst.close()
-    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/list.txt', '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', out], check=True, capture_output=True)
-    return out
+                o = lipsync(seg, audio, i * (L - fade), i); nls += o != seg; seg = o
+            items[i] = seg
+        except Exception as e: print('clip skipped', i, str(e)[:120])
+    return heal.render(items, audio, out, 1920, 1080, 30, fade=fade, tail=1.5, prefix='/tmp/lf')
+
+def section_prompts(sections, total, sec_per_img=12.0, lo=16, hi=48):
+    """Picture prompts spread over the sections by how long each is spoken (~1 picture per 12 s), in narration order."""
+    need = max(lo, min(hi, int(round(total / sec_per_img))))
+    words = [max(1, len(s.get('text', '').split())) for s in sections]; W = sum(words); out = []
+    for s, wd in zip(sections, words):
+        out += expand(s.get('scenes') or [s.get('text', '')[:120]], max(1, int(round(need * wd / W))))
+    return out[:hi]
 
 def thumbnail(j, name, fallback, code='te', imgs=None, badge='NEW'):
     f = image(j.get('thumb_prompt') or name, '/tmp/thumb_raw.jpg') or fallback
@@ -180,15 +182,16 @@ if __name__ == '__main__':
     print('words', len(text.split()))
     from yt import MALE
     audio = voice_mp3(text, MALE.get(code, voice), '/tmp/long_voice.mp3')  # documentary male voice; print('voice', dur(audio), 's')
-    prompts = [p for s in j['sections'] for p in (s.get('scenes') or [])[:2]][:16]
-    imgs = [f for f in (image(p, '/tmp/limg%d.jpg' % i) for i, p in enumerate(prompts)) if f]
+    prompts = section_prompts(j['sections'], dur(audio)); print('pictures needed:', len(prompts))
+    imgs = pictures(lambda p, i: image(p, '/tmp/limg%d.jpg' % i), prompts, len(prompts), 4, float(os.environ.get('LONG_IMG_BUDGET', '2100')))
     if len(imgs) < 4: raise SystemExit('images failed - retry')
+    imgs = fill(imgs, min(len(prompts), max(len(imgs), 16)))
     clips = {}
     for i in range(6 if os.environ.get('STORY_ANIM') else 0):  # facts/news videos: picture motion only, free GPU saved for stories
         try: clips[i] = hf_clip(imgs[i], prompts[i] + ', slow cinematic camera motion, natural movement', 100 + i); print('animated', i)
         except Exception as e: print('animation skipped', e); break
-    path = heal.video(lambda: build(imgs, audio, clips), imgs, audio, '/tmp/long.mp4', 1920, 1080, 25); print('video', dur(path), 's', len(imgs), 'scenes', len(clips), 'animated')
-    path = heal.ensure_video(path, imgs, audio, 1920, 1080, 25, name, [s['text'][:60] for s in j['sections']][:6], code)  # never upload a black video
+    path = heal.video(lambda: build(imgs, audio, clips), imgs, audio, '/tmp/long.mp4', 1920, 1080, 30); print('video', dur(path), 's', len(imgs), 'pictures', len(clips), 'animated')
+    path = heal.ensure_video(path, imgs, audio, 1920, 1080, 30, name, [s['text'][:60] for s in j['sections']][:6], code)  # never upload a black video
     th = thumbnail(j, name, imgs[0], code, imgs[1:], 'MY STORY' if os.environ.get('STORY_ID') else 'NEW')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     j['titles'] = {c: re.sub(r'\s*#Shorts', '', t) for c, t in (j.get('titles') or {}).items()}
