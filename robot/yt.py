@@ -180,6 +180,36 @@ def hf_clip(img, motion, i):
     f = '/tmp/clip%d.mp4' % i; open(f, 'wb').write(get(u, None, {'User-Agent': 'sai-agent', **({'Authorization': h['Authorization']} if tok else {})}, 300, raw=True))
     return f
 
+def lipsync(seg, audio, start, i):
+    """Free lip-sync (LatentSync, Apache-2.0, on Hugging Face free GPU): mouth of the character in the first ~8 s of a scene follows the voice.
+    Uses the same daily free GPU as animation; on any failure the scene stays as it was."""
+    try:
+        sp = os.environ.get('LIPSYNC_SPACE', 'fffiloni/LatentSync')
+        base = 'https://' + re.sub(r'[/._]', '-', sp.lower()) + '.hf.space/gradio_api'
+        tok = re.sub(r'[^\x21-\x7e]', '', os.environ.get('HF_TOKEN', '')); auth = {'Authorization': 'Bearer ' + tok} if tok else {}
+        L = min(dur(seg), 8.0)
+        subprocess.run(['ffmpeg', '-y', '-i', seg, '-t', '%.2f' % L, '-r', '25', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '/tmp/ls_v.mp4'], check=True, capture_output=True)
+        subprocess.run(['ffmpeg', '-y', '-ss', '%.2f' % start, '-t', '%.2f' % L, '-i', audio, '-ar', '16000', '-ac', '1', '/tmp/ls_a.wav'], check=True, capture_output=True)
+        up = subprocess.run(['curl', '-s', '-X', 'POST', base + '/upload', *sum([['-H', '%s: %s' % kv] for kv in auth.items()], []), '-F', 'files=@/tmp/ls_v.mp4', '-F', 'files=@/tmp/ls_a.wav'], capture_output=True, text=True, timeout=300).stdout
+        pv, pa = json.loads(up)
+        fd = lambda p: {'path': p, 'meta': {'_type': 'gradio.FileData'}}
+        h = {'Content-Type': 'application/json', 'User-Agent': 'sai-agent', **auth}
+        eid = json.loads(get(base + '/call/generate_lip_sync_video', json.dumps({'data': [fd(pv), fd(pa)]}).encode(), h))['event_id']
+        txt = get(base + '/call/generate_lip_sync_video/' + eid, None, h, timeout=600)
+        ev = re.findall(r'event: (\w+)\ndata: (.*)', txt)
+        if not ev or ev[-1][0] != 'complete': raise RuntimeError(ev[-1][1][:120] if ev else txt[:120])
+        v = json.loads(ev[-1][1])[0]; u = v.get('url') or (base + '/file=' + v['path'])
+        open('/tmp/ls_out.mp4', 'wb').write(get(u, None, {'User-Agent': 'sai-agent', **auth}, 300, raw=True))
+        w, hh = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', seg], capture_output=True, text=True).stdout.strip().split(',')[:2]
+        fps = '30' if int(w) < int(hh) else '25'
+        out = seg.replace('.mp4', '_ls.mp4')
+        subprocess.run(['ffmpeg', '-y', '-i', '/tmp/ls_out.mp4', '-i', seg, '-filter_complex',
+                        '[0:v]scale=%s:%s,fps=%s,setsar=1,format=yuv420p[a];[1:v]trim=start=%.2f,setpts=PTS-STARTPTS,fps=%s,setsar=1,format=yuv420p[b];[a][b]concat=n=2:v=1[v]' % (w, hh, fps, L, fps),
+                        '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', out], check=True, capture_output=True)
+        print('lip-sync done scene', i); return out
+    except Exception as e:
+        print('lip-sync skipped scene', i, str(e)[:150]); return seg
+
 def dur(f): return float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], capture_output=True, text=True).stdout.strip())
 
 def animate(imgs, audio, clips=None, out='/tmp/short.mp4'):
@@ -197,6 +227,8 @@ def animate(imgs, audio, clips=None, out='/tmp/short.mp4'):
         if clips.get(i):  # animated clip: ping-pong loop to fill the scene
             subprocess.run(['ffmpeg', '-y', '-i', clips[i], '-filter_complex', '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.2f,setpts=PTS-STARTPTS,format=yuv420p[v]' % seg,
                             '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
+            if os.environ.get('LIPSYNC') and sum(1 for x in segs if x.endswith('_ls.mp4')) < int(os.environ.get('LIPSYNC_MAX', '2')):
+                o = lipsync(o, audio, i * (seg - fade), i)
         else:
             subprocess.run(['ffmpeg', '-y', '-i', f, '-filter_complex', '[0:v]scale=2160:3840,zoompan=%s:d=%d:s=1080x1920:fps=30,setsar=1,format=yuv420p[v]' % (moves[i % 4], fr),
                             '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
@@ -270,7 +302,8 @@ if __name__ == '__main__':
     imgs = [f for f in (image(s, i) for i, s in enumerate(j['scenes'][:4])) if f]
     if not imgs: raise SystemExit('images failed - next run retries')
     mot = j.get('motions') or []; clips = {}
-    ANIM = slot in (0, 4, 5)  # full animation only for Ramayanam, Mahabharatam, Gita (free GPU is limited); news/facts = picture motion
+    ANIM = slot in (0, 4, 5)
+    if ANIM: os.environ['LIPSYNC'] = '1'  # full animation only for Ramayanam, Mahabharatam, Gita (free GPU is limited); news/facts = picture motion
     for i, f in enumerate(imgs if ANIM else []):  # real animation while free GPU quota lasts
         try: clips[i] = hf_clip(f, (mot[i] if i < len(mot) else j['scenes'][i]) + ', characters move naturally: walking, talking with lip movement, gestures, as the scene needs', i); print('animated scene', i)
         except Exception as e: print('animation skipped', i, e); break

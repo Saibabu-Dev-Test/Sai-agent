@@ -86,12 +86,15 @@ def build(imgs, audio, clips, out='/tmp/long.mp4'):
              "z='1.2':x='(iw-iw/zoom)*on/%d':y='ih/2-(ih/zoom/2)'" % fr,
              "z='max(1.2-0.0006*on,1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
              "z='1.2':x='(iw-iw/zoom)*(1-on/%d)':y='ih/2-(ih/zoom/2)'" % fr]
-    lst = open('/tmp/list.txt', 'w')
+    lst = open('/tmp/list.txt', 'w'); nls = 0
     for i, f in enumerate(imgs):
         o = '/tmp/lseg%d.mp4' % i
         if clips.get(i):
             fc = '[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25,setsar=1,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.2f,setpts=PTS-STARTPTS,format=yuv420p,fade=in:d=0.5[v]' % seg
             subprocess.run(['ffmpeg', '-y', '-i', clips[i], '-filter_complex', fc, '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
+            if os.environ.get('LIPSYNC') and nls < int(os.environ.get('LIPSYNC_MAX', '3')):
+                from yt import lipsync
+                o2 = lipsync(o, audio, i * seg, i); nls += o2 != o; o = o2
         else:
             fc = '[0:v]scale=3840:2160,zoompan=%s:d=%d:s=1920x1080:fps=25,setsar=1,format=yuv420p,fade=in:d=0.5[v]' % (moves[i % 4], fr)
             subprocess.run(['ffmpeg', '-y', '-i', f, '-filter_complex', fc, '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
