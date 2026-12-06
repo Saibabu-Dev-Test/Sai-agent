@@ -2,7 +2,7 @@
 7AM IST + 7PM IST. Topics rotate: truths & facts, politics (world), Indian politics, mysteries, future technology, futuristic AI.
 Script (AI) -> voice (edge-tts, languages rotate) -> ~16 AI pictures -> moving video (ffmpeg) -> thumbnail -> YouTube."""
 import os, re, json, time, random, subprocess, urllib.parse, xml.etree.ElementTree as ET
-from yt import LANGS, LOC, get, llm, voice_mp3, dur, hf_clip, upload as _up
+from yt import LANGS, LOC, get, llm, voice_mp3, dur, hf_clip, clean, captions, upload as _up
 
 TOPICS = [('Truths and Facts', 'surprising true facts and hidden truths most people do not know (science, history, human body, nature)'),
           ('Politics', 'the biggest world politics story this week: what happened, why, and what may happen next'),
@@ -25,7 +25,7 @@ def news(q):
 def plan():
     day = int((time.time() - 1796495400) // 86400)  # day 0 = 2026-12-06 IST
     h = time.gmtime().tm_hour
-    slot = {1: 0, 13: 1}.get(h, int(os.environ.get('SLOT', '0') or 0))
+    slot = int(os.environ['SLOT']) if os.environ.get('SLOT', '').strip() else {1: 0, 13: 1}.get(h, 0)
     k = (day * 2 + slot) % len(TOPICS); name, about = TOPICS[k]
     code, lang, voice = LANGS[(day + slot + 3) % len(LANGS)]
     head = ''
@@ -72,7 +72,7 @@ def image(prompt, f, w=1280, h=720):
         u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, highly detailed, 16:9') + '?width=%d&height=%d&nologo=true&seed=%d' % (w, h + 64, random.randint(1, 10**6))
         try:
             b = get(u, timeout=150, raw=True)
-            if len(b) > 5000: open(f, 'wb').write(b); return f
+            if len(b) > 5000: open(f + '.raw', 'wb').write(b); return clean(f + '.raw', f, w, h)
         except Exception as e: print('img wait', e)
         time.sleep(25)
     return None
@@ -90,7 +90,7 @@ def build(imgs, audio, clips, out='/tmp/long.mp4'):
             fc = '[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25,setsar=1,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.2f,setpts=PTS-STARTPTS,format=yuv420p,fade=in:d=0.5[v]' % seg
             subprocess.run(['ffmpeg', '-y', '-i', clips[i], '-filter_complex', fc, '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
         else:
-            fc = '[0:v]crop=iw:ih-64:0:0,scale=3840:2160,zoompan=%s:d=%d:s=1920x1080:fps=25,setsar=1,format=yuv420p,fade=in:d=0.5[v]' % (moves[i % 4], fr)
+            fc = '[0:v]scale=3840:2160,zoompan=%s:d=%d:s=1920x1080:fps=25,setsar=1,format=yuv420p,fade=in:d=0.5[v]' % (moves[i % 4], fr)
             subprocess.run(['ffmpeg', '-y', '-i', f, '-filter_complex', fc, '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
         lst.write("file '%s'\n" % o)
     lst.close()
@@ -102,7 +102,7 @@ def thumbnail(j, name, fallback):
     txt = re.sub(r"[^A-Za-z0-9 ?!-]", '', (j.get('thumb_text') or name)).upper()[:28]
     font = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
     fs = min(96, int(1900 / max(len(txt), 1)))
-    vf = ("crop=iw:ih*0.92:0:0,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=contrast=1.15:saturation=1.3,"
+    vf = ("scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,eq=contrast=1.15:saturation=1.3,"
           "drawbox=y=ih-230:w=iw:h=230:color=black@0.55:t=fill,"
           "drawtext=fontfile=%s:text='%s':fontsize=%d:fontcolor=yellow:borderw=6:bordercolor=black:x=(w-tw)/2:y=h-115-th/2" % (font, txt, fs))
     subprocess.run(['ffmpeg', '-y', '-i', f, '-vf', vf, '-q:v', '3', '/tmp/thumb.jpg'], check=True, capture_output=True)
@@ -139,3 +139,4 @@ if __name__ == '__main__':
     os.environ['LONG'] = '1'
     vid = _up(path, j, code, name); print('uploaded: https://youtu.be/' + vid)
     set_thumb(vid, th)
+    captions(vid, text, dur(audio), lang, [(c, n) for c, n in LOC if c != code])  # subtitles in 7-8 other languages

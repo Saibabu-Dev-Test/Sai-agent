@@ -35,7 +35,7 @@ def llm(prompt):
 
 def plan():
     t = time.gmtime(); day = int((time.time() - 1796495400) // 86400)  # day 0 = 2026-12-06 IST
-    slot = {3: 0, 6: 1, 9: 2, 12: 3, 15: 4}.get(t.tm_hour, int(os.environ.get('SLOT', '0') or 0))
+    slot = int(os.environ['SLOT']) if os.environ.get('SLOT', '').strip() else {3: 0, 6: 1, 9: 2, 12: 3, 15: 4}.get(t.tm_hour, 0)
     code, lang, voice = LANGS[(day + slot) % len(LANGS)]
     if slot == 0:
         n = day + 1
@@ -73,12 +73,17 @@ def voice_mp3(text, voice, out='/tmp/voice.mp3'):
     asyncio.run(edge_tts.Communicate(text, voice, rate='+5%').save(out))
     return out
 
+def clean(src, dst, w, h):
+    """Own picture only: cut off the bottom strip where a free image service may put its mark."""
+    subprocess.run(['ffmpeg', '-y', '-i', src, '-vf', 'crop=iw:ih*%d/%d:0:0,scale=%d:%d' % (h, h + 64, w, h), '-q:v', '2', dst], check=True, capture_output=True)
+    return dst
+
 def image(prompt, i):
     for k in range(6):
-        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, vibrant, highly detailed, vertical') + '?width=720&height=1280&nologo=true&seed=%d' % random.randint(1, 10**6)
+        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, vibrant, highly detailed, vertical') + '?width=720&height=1344&nologo=true&seed=%d' % random.randint(1, 10**6)
         try:
             b = get(u, timeout=150, raw=True)
-            if len(b) > 5000: f = '/tmp/img%d.jpg' % i; open(f, 'wb').write(b); return f
+            if len(b) > 5000: f = '/tmp/img%d.jpg' % i; open(f + '.raw', 'wb').write(b); return clean(f + '.raw', f, 720, 1280)
         except Exception as e: print('img wait', e)
         time.sleep(25)  # free tier: one image at a time
     return None
@@ -143,7 +148,7 @@ def upload(path, j, code, tag):
     desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + sx.strip() + ' #' + ' #'.join(tag.split() + [re.sub(r'\W', '', h) for h in (j.get('hashtags') or [])[:3]])
     meta = {'snippet': {'title': T(code), 'description': desc[:4900], 'tags': (j.get('tags') or [])[:15] + tag.split() + ([] if sx == '' else ['shorts']),
                         'categoryId': '27', 'defaultLanguage': code, 'defaultAudioLanguage': code},
-            'status': {'privacyStatus': os.environ.get('YT_PRIVACY', 'public'), 'selfDeclaredMadeForKids': False},
+            'status': {'privacyStatus': os.environ.get('YT_PRIVACY', 'public'), 'selfDeclaredMadeForKids': False, 'containsSyntheticMedia': True},
             'localizations': {c: {'title': T(c), 'description': desc[:4900]} for c, _ in LOC if tt.get(c)}}
     vid = open(path, 'rb').read()
     req = urllib.request.Request('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status,localizations', data=json.dumps(meta).encode(), method='POST',
@@ -151,6 +156,38 @@ def upload(path, j, code, tag):
     loc = urllib.request.urlopen(req, timeout=60).headers['Location']
     with urllib.request.urlopen(urllib.request.Request(loc, data=vid, method='PUT', headers={'Authorization': 'Bearer ' + at, 'Content-Type': 'video/mp4'}), timeout=600) as r:
         return json.loads(r.read())['id']
+
+def token():
+    form = urllib.parse.urlencode({'client_id': os.environ['YT_CLIENT_ID'].strip(), 'client_secret': os.environ['YT_CLIENT_SECRET'].strip(),
+                                   'refresh_token': os.environ['YT_REFRESH_TOKEN'].strip(), 'grant_type': 'refresh_token'}).encode()
+    return json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
+
+def srt_time(t): return '%02d:%02d:%02d,%03d' % (t // 3600, t % 3600 // 60, int(t % 60), int(t * 1000) % 1000)
+
+def captions(vid, text, total, src_lang, targets):
+    """Subtitles in other languages, so each viewer can watch in the language they pick (free YouTube API)."""
+    parts = [p.strip() for p in re.split(r'(?<=[.!?\u0964])\s+', text) if p.strip()]
+    if not parts: return
+    w = [max(len(p), 1) for p in parts]; s = sum(w); times = []; t = 0.0
+    for x in w: d = total * x / s; times.append((t, t + d)); t += d
+    at = token()
+    for code, lname in targets:
+        tr = None
+        for _ in range(3):
+            try:
+                out = llm('Translate each line from %s to %s. Keep the same number of lines (%d), same order. Reply ONLY a JSON array of strings.\n%s' % (src_lang, lname, len(parts), json.dumps(parts, ensure_ascii=False)))
+                tr = json.loads(re.search(r'\[.*\]', out, re.S).group(0))
+                if len(tr) == len(parts): break
+                tr = None
+            except Exception as e: print('caption translate retry', e)
+        if not tr: print('caption skipped', code); continue
+        srt = '\n'.join('%d\n%s --> %s\n%s\n' % (i + 1, srt_time(a), srt_time(b), str(x).strip()) for i, ((a, b), x) in enumerate(zip(times, tr)))
+        meta = json.dumps({'snippet': {'videoId': vid, 'language': code, 'name': lname, 'isDraft': False}})
+        bd = 'saiagent' + str(random.randint(10**8, 10**9))
+        body = ('--%s\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n%s\r\n--%s\r\nContent-Type: application/octet-stream\r\n\r\n' % (bd, meta, bd)).encode() + srt.encode('utf-8') + ('\r\n--%s--' % bd).encode()
+        try:
+            get('https://www.googleapis.com/upload/youtube/v3/captions?part=snippet&uploadType=multipart', body, {'Authorization': 'Bearer ' + at, 'Content-Type': 'multipart/related; boundary=' + bd}); print('subtitles', lname)
+        except Exception as e: print('subtitle upload fail', code, getattr(e, 'read', lambda: b'')()[:200] or e)
 
 if __name__ == '__main__':
     slot, code, lang, voice, subj, tag = plan()
@@ -165,4 +202,5 @@ if __name__ == '__main__':
         except Exception as e: print('animation skipped', i, e); break
     path = animate(imgs, audio, clips); print('video', dur(path), 's,', len(clips), 'animated scenes')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
-    print('uploaded: https://youtube.com/shorts/' + upload(path, j, code, tag))
+    vid = upload(path, j, code, tag); print('uploaded: https://youtube.com/shorts/' + vid)
+    captions(vid, j['narration'], dur(audio), lang, [('en', 'English')] if code != 'en' else [('hi', 'Hindi')])  # 1 extra language per Short (free API daily limit)
