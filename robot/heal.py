@@ -307,24 +307,28 @@ def text_card(lines, f, w, h, code='te', seed=None):
     c1 = tuple(random.randint(10, 90) for _ in range(3)); c2 = tuple(random.randint(90, 200) for _ in range(3))
     im = Image.new('RGB', (w, h), c1); d = ImageDraw.Draw(im)
     for y in range(h): d.line([(0, y), (w, y)], fill=tuple(int(c1[i] + (c2[i] - c1[i]) * y / h) for i in range(3)))
+    from PIL import ImageFont
+    size = max(28, int(min(w, h) / 11)); dv = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+    lat = ImageFont.truetype(dv, size)
     try:
-        from thumb import local_font, wrap
-        size = max(28, int(min(w, h) / 11)); fnt = local_font(code, size)
-    except Exception:
-        from PIL import ImageFont; size = max(28, int(min(w, h) / 11)); fnt = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', size)
-        def wrap(dd, t, ff, mw):
-            ls, cur = [], ''
-            for x in t.split():
-                tt = (cur + ' ' + x).strip()
-                if dd.textlength(tt, font=ff) <= mw or not cur: cur = tt
-                else: ls.append(cur); cur = x
-            return ls + ([cur] if cur else [])
-    ls = []
-    for t in lines: ls += wrap(d, str(t), fnt, int(w * 0.84))
-    ls = ls[:7]; y = (h - len(ls) * size * 1.3) / 2
+        from thumb import local_font
+        fnt = local_font(code, size)
+    except Exception: fnt = lat
+    pick = lambda wd: lat if re.fullmatch(r'[\x00-\x7f]+', wd) else fnt  # English words in a Latin font, Indian script in Noto (no empty boxes)
+    sp = d.textlength(' ', font=lat); maxw = int(w * 0.86); ls = []
+    for t in lines:
+        cur, cw = [], 0
+        for wd in str(t).split():
+            ww = d.textlength(wd, font=pick(wd))
+            if cur and cw + sp + ww > maxw: ls.append(cur); cur, cw = [], 0
+            cw += (sp if cur else 0) + ww; cur.append(wd)
+        if cur: ls.append(cur)
+    ls = ls[:7]; y = (h - len(ls) * size * 1.35) / 2
     for l in ls:
-        x = (w - d.textlength(l, font=fnt)) / 2
-        d.text((x, y), l, font=fnt, fill=(255, 255, 255), stroke_width=max(3, size // 14), stroke_fill=(0, 0, 0)); y += size * 1.3
+        lw = sum(d.textlength(wd, font=pick(wd)) for wd in l) + sp * (len(l) - 1); x = (w - lw) / 2
+        for wd in l:
+            d.text((x, y), wd, font=pick(wd), fill=(255, 255, 255), stroke_width=max(3, size // 14), stroke_fill=(0, 0, 0)); x += d.textlength(wd, font=pick(wd)) + sp
+        y += size * 1.35
     im.save(f, quality=95, subsampling=0); return f
 
 # ---------------- clear still-picture video (NO zoom / pan: pictures stay still and fully visible) ----------------

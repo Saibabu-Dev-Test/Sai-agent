@@ -1,6 +1,7 @@
 """Sai Agent - 5 YouTube Shorts a day, made by itself (all free).
 9AM IST Ramayanam | 12PM India trending | 3PM + 6PM global trending | 9PM Mahabharatam / Bhagavad Gita.
-Each Short: AI script -> AI voice (edge-tts, Indian languages rotate) -> AI images -> animated video (ffmpeg) -> YouTube.
+Each Short (2:00-2:50, vertical 1080x1920): AI script -> AI voice (edge-tts) -> length check (extend / shorten) -> ~1 hi-res picture per 5 s
+-> still pictures (no zoom) with crossfades, sharp encode (ffmpeg) -> pre-upload check (yuv420p, not black, >= 120 s) -> YouTube.
 Secrets: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN (required); GROQ_KEY, HF_TOKEN (optional)."""
 import os, re, json, time, random, subprocess, asyncio, urllib.parse, urllib.request, xml.etree.ElementTree as ET
 import heal  # self-healing: retries + free provider fallbacks + video health check
@@ -10,6 +11,12 @@ LANGS = [('te', 'Telugu', 'te-IN-ShrutiNeural'), ('hi', 'Hindi', 'hi-IN-SwaraNeu
          ('mr', 'Marathi', 'mr-IN-AarohiNeural'), ('bn', 'Bengali', 'bn-IN-TanishaaNeural'), ('gu', 'Gujarati', 'gu-IN-DhwaniNeural')]
 LANGS_V = [(c, v) for c, _, v in LANGS]
 LOC = [('en', 'English'), ('hi', 'Hindi'), ('te', 'Telugu'), ('ta', 'Tamil'), ('kn', 'Kannada'), ('ml', 'Malayalam'), ('mr', 'Marathi'), ('bn', 'Bengali')]
+
+SHORT_MIN, SHORT_MAX = 120.0, 172.0  # spoken length of a Short (s): at least 2:00, and under 3:00 so YouTube keeps it a Short
+VID_MAX = 175.0                       # hard cap of the whole video
+SEC_PER_IMG = 5.0                     # one picture every ~5 s
+IMG_BUDGET = float(os.environ.get('IMG_BUDGET', '1500'))  # seconds allowed for fetching pictures, then the ones we have are reused
+VARIANTS = ['', ', wide establishing shot', ', close-up detail shot', ', different camera angle', ', from another side, dramatic light', ', over-the-shoulder view']
 
 def get(url, data=None, headers=None, timeout=60, raw=False):
     req = urllib.request.Request(url, data=data, headers=headers or {'User-Agent': 'Mozilla/5.0'})
@@ -165,14 +172,15 @@ def trend_script(tp, lang):
     facts = '\n'.join('- ' + f for f in tp['facts']) or '- (no details found)'
     p = ('TRENDING NOW: "%s" (%s). LIVE FACTS from Google Trends / Google News / YouTube / Wikipedia:\n%s\n'
          'Write a YouTube Short in %s about why this is trending. Use ONLY the facts above: no new numbers, quotes, accusations, dates or claims; if something is unclear say "reports prakaram" / "inka clarity ledu". '
-         'Do not judge or insult anyone.%s Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words", "cards": ["4 very short on-screen fact lines in %s taken from the facts, max 8 words each"],'
-         ' "scenes": ["4 English image prompts showing ONLY places, objects, crowds from behind, stadiums, symbols - NO real person, NO faces"], "hook": "2-4 BIG English words", "titles": {%s},'
+         'Do not judge or insult anyone.%s The Short must last 2 to 2.8 minutes when spoken: explain what happened, the background, why people care and what may come next (only from the facts), ask the viewers questions, end with a call to like and subscribe. '
+         'Reply ONLY JSON: {"narration": "spoken script in %s, about 330 words (2 to 2.8 minutes spoken)", "cards": ["8 very short on-screen fact lines in %s taken from the facts, max 8 words each"],'
+         ' "scenes": ["12 different English image prompts showing ONLY places, objects, crowds from behind, stadiums, symbols - NO real person, NO faces"], "hook": "2-4 BIG English words", "titles": {%s},'
          ' "description": "3-4 lines in English, first person as the channel creator, mention it is based on news reports", "tags": ["20 YouTube tags for this topic"], "hashtags": ["8 hashtags without # for this topic"], "sources": ["news sources used"]}' %
          (tp['title'], tp.get('traffic') or 'top trend', facts, lang, talk(lang), lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC)))
     for _ in range(3):
         try:
             j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
-            if j.get('narration'): j.setdefault('scenes', []); j['trend'] = tp; return j
+            if j.get('narration'): j.setdefault('scenes', []); j['trend'] = tp; j['_ctx'] = 'Use ONLY these live facts - add no new numbers, names, quotes, dates or claims:\n' + facts; return j
         except Exception as e: print('trend script retry', e)
     raise RuntimeError('script failed')
 
@@ -181,14 +189,14 @@ def script(subj, lang):
     if isinstance(subj, dict): return story_short(subj, lang)
     era = ('Visuals MUST look like ancient India of that epic era: authentic traditional clothing (dhoti, angavastram, silk saree, uttariya), gold temple jewellery, crowns (kireetam), bows and arrows, chariots, palaces and ashrams of carved stone and wood, forests, rivers; NO modern clothes, buildings, vehicles, guns or gadgets. Each image prompt must say this explicitly. '
            if re.search(r'Ramayan|Mahabhar|Gita', subj) else 'Images must show the topic realistically in its real setting. ')
-    p = (era + '%s\nWrite a YouTube Short in %s.' + talk(lang, bool(re.search(r'Ramayan|Mahabhar|Gita', subj))) + ' Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, for stories include 1-2 short character lines in double quotes, no emojis",'
-         ' "scenes": ["4 vivid English image prompts, cinematic 3D animated movie style (like a high quality animated film), each one moment of the story with a clear action to animate, no text, no real people faces"],'
+    p = (era + '%s\nWrite a YouTube Short in %s.' + talk(lang, bool(re.search(r'Ramayan|Mahabhar|Gita', subj))) + ' The Short must last 2 to 2.8 minutes when spoken. Reply ONLY JSON: {"narration": "spoken script in %s, about 330 words (2 to 2.8 minutes spoken), for stories include 3-5 short character lines in double quotes, end with the moral and a call to like and subscribe, no emojis",'
+         ' "scenes": ["12 vivid English image prompts in story order, cinematic 3D animated movie style (like a high quality animated film), each a different moment of the story with a clear action, no text, no real people faces"],'
          ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "hook": "2-4 BIG English words that make people stop scrolling, e.g. RAMA vs RAVANA", "titles": {%s}, "description": "3-4 lines in English, first person as the channel creator talking to viewers (e.g. In this video I tell...), natural and different every time, no clickbait, no ALL CAPS", "tags": ["25 high-search YouTube tags that match the topic for this topic, mix of English and %s words"], "hashtags": ["8 hashtags without # that exactly match this video topic (no generic ones like viral or trending)"]}' %
          (subj, lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC), lang))
     for _ in range(3):
         try:
             j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
-            if j.get('narration') and j.get('scenes'): return j
+            if j.get('narration') and j.get('scenes'): j['_ctx'] = 'Story / topic: ' + subj + ' ' + era; return j
         except Exception as e: print('script retry', e)
     raise RuntimeError('script failed')
 
@@ -239,9 +247,8 @@ def human_voice(text, voice, out):
     return out
 
 def clean(src, dst, w, h):
-    """Own picture only: cut off the bottom strip where a free image service may put its mark."""
-    subprocess.run(['ffmpeg', '-y', '-i', src, '-vf', 'crop=iw:ih*%d/%d:0:0,scale=%d:%d' % (h, h + 64, w, h), '-q:v', '2', dst], check=True, capture_output=True)
-    return dst
+    """Own picture only: cut off the bottom strip where a free image service may put its mark. Full resolution kept (no stretching)."""
+    return heal.crop_mark(src, dst, h)
 
 def backup_image(prompt, f, w, h):
     """When the free picture service is out of limit: Pollinations turbo -> HF FLUX Space -> AI Horde -> Wikimedia photo -> own art card."""
@@ -264,15 +271,88 @@ def backup_image_old(prompt, f, w, h):
                     '-vf', 'noise=alls=8:allf=t', '-frames:v', '1', '-q:v', '2', f], check=True, capture_output=True)
     print('own art card used'); return f
 
-def image(prompt, i):
+def image(prompt, i, w=1080, h=1920):
+    """Full-HD vertical picture (1080x1920) from Pollinations; backups keep the same shape."""
     for k in range(3):
-        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, vibrant, highly detailed, vertical') + '?width=720&height=1344&nologo=true&seed=%d' % random.randint(1, 10**6)
+        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, vibrant, sharp focus, highly detailed, 4k, vertical') + '?width=%d&height=%d&nologo=true&enhance=true&seed=%d' % (w, h + 64, random.randint(1, 10**6))
         try:
-            b = get(u, timeout=150, raw=True)
-            if len(b) > 5000: f = '/tmp/img%d.jpg' % i; open(f + '.raw', 'wb').write(b); return clean(f + '.raw', f, 720, 1280)
+            b = get(u, timeout=180, raw=True)
+            if len(b) > 5000: f = '/tmp/img%d.jpg' % i; open(f + '.raw', 'wb').write(b); return clean(f + '.raw', f, w, h)
         except Exception as e: print('img wait', e)
         if k < 2: time.sleep(46)  # free tier: 1 image every 45 s per IP
-    return backup_image(prompt + ', cinematic, vibrant, highly detailed', '/tmp/img%d.jpg' % i, 720, 1280)
+    return backup_image(prompt + ', cinematic, vibrant, sharp focus, highly detailed', '/tmp/img%d.jpg' % i, w, h)
+
+def expand(prompts, n):
+    """n different picture prompts from the AI's scene list: each scene again from another angle / shot."""
+    prompts = [p for p in prompts if p and str(p).strip()] or ['beautiful cinematic scene']
+    return [str(prompts[k % len(prompts)]) + VARIANTS[(k // len(prompts)) % len(VARIANTS)] for k in range(n)]
+
+def pictures(make, prompts, need, minimum=4, budget=IMG_BUDGET):
+    """Make up to `need` pictures within the time budget; after it, reuse the ones we have (never blocks the run)."""
+    out, t0 = [], time.time()
+    for k, p in enumerate(prompts[:need]):
+        if len(out) >= minimum and time.time() - t0 > budget: print('picture time budget used: %d of %d made, reusing' % (len(out), need)); break
+        try:
+            f = make(p, k)
+            if f: out.append(f)
+        except Exception as e: print('picture skipped', k, str(e)[:120])
+    return out
+
+def fill(imgs, need):
+    """Repeat pictures (in a different order) when fewer than needed, so no picture stays too long on screen."""
+    if not imgs or len(imgs) >= need: return imgs
+    out, k = list(imgs), 0
+    while len(out) < need:
+        c = imgs[k % len(imgs)]; k += 1
+        if c != out[-1] or len(imgs) == 1: out.append(c)
+    return out
+
+def need_imgs(audio, lo=8, hi=34):
+    return max(lo, min(hi, int(round((dur(audio) + 0.8) / SEC_PER_IMG))))
+
+def atempo(audio, factor):
+    out = audio.replace('.mp3', '_fit.mp3')
+    subprocess.run(['ffmpeg', '-y', '-i', audio, '-filter:a', 'atempo=%.4f' % factor, '-ar', '44100', '-b:a', '192k', out], check=True, capture_output=True)
+    return out
+
+def fit_length(j, voice, lang, lo=SHORT_MIN, hi=SHORT_MAX, out='/tmp/voice.mp3'):
+    """Voice the narration; a Short must be 2:00-2:50. Too short -> AI extends the script (creator stories: only an intro + outro
+    is added, their text stays exact); too long -> AI shortens it. Re-voiced each time, max 3 rounds; last resort for long = slight speed-up."""
+    audio = voice_mp3(j['narration'], voice, out)
+    for k in range(3):
+        d = dur(audio); words = max(1, len(j['narration'].split())); print('voice length %.1fs, %d words' % (d, words))
+        if lo <= d <= hi: break
+        rate = words / max(d, 1.0); goal = int(rate * (148 if d < lo else 150)) + 5
+        new = None
+        try:
+            if j.get('_own'):
+                if d >= lo: break  # creator text is never shortened by AI (speed-up below)
+                add = int(rate * 148) - len(j['_own'].split()) + 10  # words to add around the exact story
+                p = ('This is the creator\'s own story, read exactly in a YouTube Short in %s:\n<<<%s>>>\nThe Short must last at least 2 minutes, so write a spoken INTRO (before the story) and OUTRO (after it: the lesson, a question to viewers, like and subscribe), '
+                     'together about %d words, in %s, same warm spoken style. Do not retell or change the story. Reply ONLY JSON: {"intro": "...", "outro": "..."}' % (lang, j['_own'], add, lang))
+                x = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
+                if x.get('intro') or x.get('outro'): new = ' '.join(t for t in (x.get('intro', '').strip(), j['_own'], x.get('outro', '').strip()) if t)
+            else:
+                p = ('This is the narration of a YouTube Short in %s. It has %d words and lasts %d seconds when spoken; it must last between 2:05 and 2:45, so it needs about %d words.\n<<<%s>>>\n'
+                     '%s it to about %d words, same language, same spoken style, same order and ending (keep the call to like and subscribe).%s %s\nReply ONLY the new narration text: no title, no notes, no emojis, no JSON.' %
+                     (lang, words, d, goal, j['narration'], 'Expand (more detail, explanation, questions to the viewer, the lesson)' if d < lo else 'Shorten', goal, talk(lang), j.get('_ctx', '')[:3500]))
+                t = re.sub(r'[*#]', '', llm(p)).strip().strip('<>').strip()
+                if t.startswith('{'):
+                    try: t = json.loads(re.search(r'\{.*\}', t, re.S).group(0)).get('narration', '')
+                    except Exception: t = ''
+                nw = len(t.split())
+                if (d < lo and nw > words) or (d > hi and 0 < nw < words): new = t
+        except Exception as e: print('length fix retry', str(e)[:150])
+        if not new: continue
+        j['narration'] = new; audio = voice_mp3(new, voice, out)
+    d = dur(audio)
+    if d > hi:  # still too long: small speed-up, at most 15 %
+        f = min(1.15, d / (hi - 1)); audio = atempo(audio, f); print('voice sped up x%.2f -> %.1fs' % (f, dur(audio)))
+    if dur(audio) > hi + 2 and j.get('_own'):  # creator story far too long: keep whole sentences that fit
+        sents = re.split(r'(?<=[.!?\u0964])\s+', j['narration']); keep = max(1, int(len(sents) * (hi - 5) / dur(audio)))
+        j['narration'] = ' '.join(sents[:keep]); audio = voice_mp3(j['narration'], voice, out)
+    print('final voice length %.1fs (Short needs %d-%ds)' % (dur(audio), lo, hi))
+    return audio
 
 def hf_clip(img, motion, i):
     """Real AI animation (free HF ZeroGPU, Wan 2.2 image->video). Needs HF_TOKEN for daily free GPU quota."""
@@ -326,40 +406,21 @@ def lipsync(seg, audio, start, i):
 def dur(f): return float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], capture_output=True, text=True).stdout.strip())
 
 def animate(imgs, audio, clips=None, out='/tmp/short.mp4'):
-    """Each scene = real AI animated clip when available, else slow zoom/pan on the picture; smooth transitions; voice on top."""
-    clips = clips or {}
-    total = min(dur(audio) + 0.8, 170); n = len(imgs); fade = 0.6
-    seg = (total + fade * (n - 1)) / n; fr = int(seg * 30)
-    moves = ["z='min(zoom+0.0012,1.25)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-             "z='1.25':x='(iw-iw/zoom)*on/%d':y='ih/2-(ih/zoom/2)'" % fr,
-             "z='max(1.25-0.0012*on,1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-             "z='1.25':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*on/%d'" % fr]
-    segs = []
-    for i, f in enumerate(imgs):
-        o = '/tmp/seg%d.mp4' % i
-        if clips.get(i):  # animated clip: ping-pong loop to fill the scene
-            subprocess.run(['ffmpeg', '-y', '-i', clips[i], '-filter_complex', '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.2f,setpts=PTS-STARTPTS,format=yuv420p[v]' % seg,
-                            '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
-            if os.environ.get('LIPSYNC') and sum(1 for x in segs if x.endswith('_ls.mp4')) < int(os.environ.get('LIPSYNC_MAX', '2')):
-                o = lipsync(o, audio, i * (seg - fade), i)
-        else:
-            subprocess.run(['ffmpeg', '-y', '-i', f, '-filter_complex', '[0:v]scale=2160:3840,zoompan=%s:d=%d:s=1080x1920:fps=30,setsar=1,format=yuv420p[v]' % (moves[i % 4], fr),
-                            '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
-        segs.append(o)
-    args = ['ffmpeg', '-y']
-    for o in segs: args += ['-i', o]
-    args += ['-i', audio]
-    hook = os.environ.get('HOOK_PNG', '')
-    if hook and os.path.exists(hook) and out.endswith('short.mp4'): args += ['-i', hook]
-    else: hook = ''
-    fc = ''.join('[%d:v]settb=AVTB,fps=30,format=yuv420p[s%d];' % (i, i) for i in range(n)); last = 's0'
-    for i in range(1, n):
-        fc += '[%s][s%d]xfade=transition=%s:duration=%s:offset=%.2f[x%d];' % (last, i, ['fade', 'slideleft', 'circleopen', 'smoothup'][i % 4], fade, i * (seg - fade), i); last = 'x%d' % i
-    if hook: fc += '[%s][%d:v]overlay=0:0:enable=\'lt(t,2.5)\'[hk];' % (last, n + 1); last = 'hk'
-    fc += '[%s]scale=out_range=tv,format=yuv420p[fin];' % last; last = 'fin'  # BLACK SCREEN FIX: without this the Short came out as H.264 4:4:4 (yuvj444p) = black on phones
-    args += ['-filter_complex', fc.rstrip(';'), '-map', '[%s]' % last, '-map', '%d:a' % n, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-color_range', 'tv', '-c:a', 'aac', '-shortest', '-movflags', '+faststart', out]
-    subprocess.run(args, check=True, capture_output=True)
-    return out
+    """Pictures shown STILL and fully visible (fitted on a blurred copy, no zoom / pan), simple crossfades, voice on top.
+    Scenes with a real AI-animated clip use the clip (fitted the same way), with optional lip-sync. 1080x1920, 30 fps, sharp encode."""
+    clips = clips or {}; fade = 0.6
+    total = min(dur(audio) + 0.8, VID_MAX); n = len(imgs); L = (total + fade * (n - 1)) / n
+    items = list(imgs); nls = 0
+    for i, c in sorted(clips.items()):
+        if i >= n or not c: continue
+        try:
+            seg = heal._clip_seg(c, '/tmp/cseg%d.mp4' % i, 1080, 1920, 30, L)
+            if os.environ.get('LIPSYNC') and nls < int(os.environ.get('LIPSYNC_MAX', '2')):
+                o = lipsync(seg, audio, i * (L - fade), i); nls += o != seg; seg = o
+            items[i] = seg
+        except Exception as e: print('clip skipped', i, str(e)[:120])
+    hook = os.environ.get('HOOK_PNG', '') if out.endswith('short.mp4') else ''
+    return heal.render(items, audio, out, 1080, 1920, 30, hook=hook, fade=fade, max_total=VID_MAX, prefix='/tmp/sf')
 
 def publish_status():
     """Made early, goes public exactly at its slot time (YouTube scheduled publish). If the slot already passed, public now."""
@@ -420,16 +481,16 @@ def story_short(st, lang):
     text = re.sub(r'\s+', ' ', st.get('text', '')).strip(); words = text.split()
     if st.get('mode') == 'idea' or len(words) < 40:
         return script("The creator's own story idea (title: %s): %s. Turn this idea into a short spoken story. Keep the creator's idea, characters, place and ending exactly; do not change the story." % (st.get('title', ''), text), lang)
-    if len(words) > 330:  # Shorts max ~3 min
-        cut = ' '.join(words[:330]); m = re.search(r'^(.*[.!?\u0964])', cut, re.S); text = m.group(1) if m else cut
-    p = ("This is the creator's own story, read exactly as the narration of a YouTube Short in %s:\n<<<%s>>>\nCreator title: %s\nReply ONLY JSON: {\"scenes\": [\"4 vivid English image prompts in story order, cinematic 3D animated movie style, each one moment of THIS story with a clear action, no text\"],"
+    if len(words) > 420:  # Shorts max ~3 min (fit_length trims more after voicing if needed)
+        cut = ' '.join(words[:420]); m = re.search(r'^(.*[.!?\u0964])', cut, re.S); text = m.group(1) if m else cut
+    p = ("This is the creator's own story, read exactly as the narration of a YouTube Short in %s:\n<<<%s>>>\nCreator title: %s\nReply ONLY JSON: {\"scenes\": [\"12 vivid English image prompts in story order, cinematic 3D animated movie style, each one moment of THIS story with a clear action, no text\"],"
          " \"motions\": [\"4 short English motion prompts, one per scene\"], \"hook\": \"2-4 BIG English words that make people stop scrolling\", \"titles\": {%s}, \"description\": \"3-4 lines in English, first person as the creator (I wrote this story...), no clickbait\","
          " \"tags\": [\"25 YouTube tags that match this story, English and %s\"], \"hashtags\": [\"8 hashtags without # that match this story\"]}" %
          (lang, text, st.get('title', ''), ', '.join('"%s": "the creator title in %s"' % (c, l) for c, l in LOC), lang))
     for _ in range(3):
         try:
             j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
-            if j.get('scenes'): j['narration'] = text; return j
+            if j.get('scenes'): j['narration'] = text; j['_own'] = text; return j
         except Exception as e: print('story meta retry', e)
     raise RuntimeError('story script failed')
 
@@ -481,32 +542,36 @@ if __name__ == '__main__':
     slot, code, lang, voice, subj, tag = plan()
     print('slot', slot, lang, '|', subj)
     j = script(subj, lang); print('narration:', j['narration'][:200])
-    audio = voice_mp3(j['narration'], voice)
+    audio = fit_length(j, voice, lang)  # 2:00 - 2:50
+    need = need_imgs(audio); print('pictures needed:', need)
     tp = j.get('trend'); heal.CREDITS.clear()
     if tp:  # real people = their ORIGINAL photos only (Wikimedia, credited); AI pictures only for non-person scenes
         w = tp.get('wiki') or {}
-        imgs = heal.real_photos(w.get('title') or tp['title'], 3, 720, 1280, '/tmp/real', w.get('image'),
+        imgs = heal.real_photos(w.get('title') or tp['title'], min(8, need), 1080, 1920, '/tmp/real', w.get('image'),
                                 [(n.get('picture'), n.get('source')) for n in tp.get('news', []) if n.get('picture')] + ([(tp.get('picture'), tp.get('picture_source'))] if tp.get('picture') else []))
         if not tp.get('person'):
-            for i, s in enumerate(j.get('scenes', [])[:4 - len(imgs)]): imgs.append(image(s + ', no people, no faces', 10 + i))
-        cards = j.get('cards') or [tp['title']]
-        for k in range(max(0, 4 - len(imgs))): imgs.append(heal.text_card([cards[k % len(cards)]], '/tmp/card%d.jpg' % k, 720, 1280, code, k))
+            imgs += pictures(lambda p, k: image(p + ', no people, no faces', 10 + k), expand(j.get('scenes', []), need - len(imgs)), need - len(imgs), 0)
+        cards = [c for c in (j.get('cards') or []) if c] or [tp['title']]
+        cards += [n['title'] for n in tp.get('news', []) if n.get('title')][:6]
+        for k in range(max(0, min(need - len(imgs), len(cards), 12))): imgs.append(heal.text_card([cards[k]], '/tmp/card%d.jpg' % k, 1080, 1920, code, k))
         j['credits'] = list(heal.CREDITS)
     else:
-        imgs = [f for f in (image(s, i) for i, s in enumerate(j['scenes'][:4])) if f]
+        imgs = pictures(lambda p, k: image(p, k), expand(j['scenes'], need), need)
     if not imgs: raise SystemExit('images failed - next run retries')
+    imgs = fill(imgs, need)
     mot = j.get('motions') or []; clips = {}
     ANIM = slot in (0, 4, 5)
-    if ANIM: os.environ['LIPSYNC'] = '1'  # full animation only for Ramayanam, Mahabharatam, Gita (free GPU is limited); news/facts = picture motion
-    for i, f in enumerate(imgs if ANIM and not tp else []):  # real animation while free GPU quota lasts
-        try: clips[i] = hf_clip(f, (mot[i] if i < len(mot) else j['scenes'][i]) + ', characters move naturally: walking, talking with lip movement, gestures, as the scene needs', i); print('animated scene', i)
+    if ANIM: os.environ['LIPSYNC'] = '1'  # full animation only for Ramayanam, Mahabharatam, Gita (free GPU is limited); news/facts = still pictures
+    for i, f in enumerate(imgs[:4] if ANIM and not tp else []):  # real animation (first scenes) while free GPU quota lasts
+        try: clips[i] = hf_clip(f, (mot[i] if i < len(mot) else j['scenes'][i % len(j['scenes'])]) + ', characters move naturally: walking, talking with lip movement, gestures, as the scene needs', i); print('animated scene', i)
         except Exception as e: print('animation skipped', i, e); break
     try:  # big hook text on the first 2.5 seconds (Shorts feed shows the first frame)
         from thumb import make_hook_png
         os.environ['HOOK_PNG'] = make_hook_png(j.get('hook') or str(tag), re.sub(r'\s*#\w+', '', (j.get('titles') or {}).get(code, '')), code)
     except Exception as e: print('hook text skipped', e)
-    path = heal.video(lambda: animate(imgs, audio, clips), imgs, audio, '/tmp/short.mp4', 1080, 1920, 30); print('video', dur(path), 's,', len(clips), 'animated scenes')
-    path = heal.ensure_video(path, imgs, audio, 1080, 1920, 30, (tp or {}).get('title', ''), j.get('cards') or [], code, bool(tp and tp.get('person')))  # never upload a black video
+    path = heal.video(lambda: animate(imgs, audio, clips), imgs, audio, '/tmp/short.mp4', 1080, 1920, 30, VID_MAX); print('video', dur(path), 's,', len(imgs), 'pictures,', len(clips), 'animated scenes')
+    path = heal.ensure_video(path, imgs, audio, 1080, 1920, 30, (tp or {}).get('title', ''), j.get('cards') or [], code, bool(tp and tp.get('person')),
+                             min_dur=SHORT_MIN, max_dur=VID_MAX + 3)  # never upload a black / too short / too long Short
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     vid = heal.upload(upload, path, j, code, tag); print('uploaded: https://youtube.com/shorts/' + vid)
     captions(vid, j['narration'], dur(audio), lang, [('en', 'English')] if code != 'en' else [('hi', 'Hindi')])  # 1 extra language per Short (free API daily limit)
