@@ -44,11 +44,11 @@ def hf_video(scene):
     return v.get('url') or (base + '/file=' + v['path'])
 
 def slideshow(scene, out='/tmp/short.mp4'):
-    """Free fallback when HF GPU quota is over: 4 AI images -> 12s vertical zoom video (ffmpeg)."""
+    """Free fallback when HF GPU quota is over: 4 AI images -> 12s vertical still-picture video (ffmpeg, no zoom)."""
     import subprocess
     files = []
     for i, v in enumerate(['', ', close-up detail', ', wide angle', ', dramatic lighting']):
-        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(scene + v + ', cinematic, vertical, high detail') + '?width=720&height=1280&nologo=true&seed=%d' % random.randint(1, 10**6)
+        u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(scene + v + ', cinematic, vertical, high detail') + '?width=1080&height=1920&nologo=true&seed=%d' % random.randint(1, 10**6)
         for _ in range(3):
             try:
                 b = urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'sai-agent'}), timeout=120).read()
@@ -57,8 +57,8 @@ def slideshow(scene, out='/tmp/short.mp4'):
     if not files: raise RuntimeError('no images')
     args = ['ffmpeg', '-y']
     for f in files: args += ['-loop', '1', '-t', '3', '-i', f]
-    zp = ''.join('[%d:v]scale=1080:1920,zoompan=z=\'min(zoom+0.0015,1.2)\':d=90:s=1080x1920:fps=30,setsar=1[v%d];' % (i, i) for i in range(len(files)))
-    args += ['-filter_complex', zp + ''.join('[v%d]' % i for i in range(len(files))) + 'concat=n=%d:v=1:a=0,format=yuv420p[o]' % len(files), '-map', '[o]', '-c:v', 'libx264', '-preset', 'fast', out]
+    zp = ''.join('[%d:v]scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1,scale=out_range=tv,format=yuv420p[v%d];' % (i, i) for i in range(len(files)))  # still, no zoom
+    args += ['-filter_complex', zp + ''.join('[v%d]' % i for i in range(len(files))) + 'concat=n=%d:v=1:a=0,format=yuv420p[o]' % len(files), '-map', '[o]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out]
     subprocess.run(args, check=True, capture_output=True)
     return out
 
@@ -105,7 +105,7 @@ if __name__ == '__main__':
     for i in range(3):  # self-healing: retry
         try: url = hf_video(scene); break
         except Exception as e: print('video try', i + 1, 'failed:', e); time.sleep(30)
-    if not url:  # self-healing: free GPU busy -> AI image zoom video instead
+    if not url:  # self-healing: free GPU busy -> AI still-picture video instead
         try: url = slideshow(scene); print('fallback slideshow video')
         except Exception as e: raise SystemExit('video failed (%s) - next run retries' % e)
     print('video:', url)
