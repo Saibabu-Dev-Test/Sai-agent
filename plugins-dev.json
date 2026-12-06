@@ -70,5 +70,14 @@
     "ver": "1796544832599",
     "on": true,
     "t": "2026-12-06T08:13:55.026Z"
+  },
+  {
+    "name": "hamburger-menu-tabs",
+    "file": "hamburger-menu-tabs.js",
+    "desc": "adds a ☰ header button that shows a sheet with all tabs; tap a tab to open it (Tenglish)",
+    "use": "top bar lo ☰ button tap chesthe “All Tabs” sheet ostundi, akkada tab meeda tap chesthe adhi open avuthundi (Tenglish)",
+    "ver": "1796544934954",
+    "on": true,
+    "t": "2026-12-06T08:15:36.904Z"
   }
 ]
