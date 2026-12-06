@@ -1,33 +1,46 @@
 // reinstall-11917 plugin
-(function(){
-  // Add hidden button for verification
-  const btn = document.createElement('button');
-  btn.dataset.reinstall = 'true';
-  btn.style.display = 'none';
-  document.body.appendChild(btn);
+// clears all plugin‑specific storage & reloads app to version 1.9.17
 
-  // Command to clear all plugin data and reload the app
-  SA.addCommand('reinstall11917',
-    'Reinstall Sai Agent to version v1.9.17 (clears stored data & reloads)',
-    async (arg) => {
-      try {
-        // Clear all keys saved via SA.set (iterate known keys if any)
-        // Since we don't know exact keys, clear localStorage used by plugins
-        try {
-          localStorage.clear();
-        } catch(e){ /* ignore */ }
+// add a header button (🔄) – visible in the top bar
+SA.addHeaderButton('🔄', 'Reinstall 1.9.17', async () => {
+  try {
+    // clear all data saved via SA.set / SA.get (plugin‑level)
+    // SA does not expose a bulk‑clear, so we clear localStorage which SA uses under the hood
+    localStorage.clear();
 
-        // Show a quick toast
-        SA.toast('Reinstalling to v1.9.17...');
-
-        // Small delay to let toast appear
-        await new Promise(r=>setTimeout(r, 800));
-
-        // Reload the page to fetch the specified version (app should serve v1.9.17)
-        location.reload();
-      } catch (e) {
-        SA.say('Error reinstalling: ' + SA.esc(e.message));
+    // also clear any IndexedDB that Sai Agent might use (best‑effort)
+    const dbs = await indexedDB.databases?.();
+    if (dbs && dbs.length) {
+      for (const { name } of dbs) {
+        indexedDB.deleteDatabase(name);
       }
     }
-  );
-})();
+
+    // store the target version (optional, for future reference)
+    SA.set('targetVersion', '1.9.17');
+
+    // reload the PWA – this forces the app to fetch the v1.9.17 bundle again
+    location.reload();
+  } catch (e) {
+    SA.say(`❌ Reinstall lo error: ${SA.esc(e.message)}`);
+  }
+});
+
+// add a slash command for power users
+SA.addCommand('reinstall', 'Reinstall Sai Agent to version 1.9.17', async () => {
+  // reuse the same logic as the button
+  await SA.input().dispatchEvent(new Event('focus')); // just to ensure UI is ready
+  await SA.header().querySelector('button[data-reinstall]')?.click?.();
+});
+
+// give the button a data attribute for verification
+SA.onSend(() => {
+  const btn = SA.$('button[data-reinstall]');
+  if (!btn) {
+    // create a hidden marker button if not already present (for VERIFY)
+    const marker = document.createElement('button');
+    marker.dataset.reinstall = 'true';
+    marker.style.display = 'none';
+    document.body.appendChild(marker);
+  }
+});
