@@ -125,7 +125,8 @@ if __name__ == '__main__':
     j = script(name, subj, lang)
     text = '\n\n'.join(s['text'] for s in j['sections'])
     print('words', len(text.split()))
-    audio = voice_mp3(text, voice, '/tmp/long_voice.mp3'); print('voice', dur(audio), 's')
+    from yt import MALE
+    audio = voice_mp3(text, MALE.get(code, voice), '/tmp/long_voice.mp3')  # documentary male voice; print('voice', dur(audio), 's')
     prompts = [p for s in j['sections'] for p in (s.get('scenes') or [])[:2]][:16]
     imgs = [f for f in (image(p, '/tmp/limg%d.jpg' % i) for i, p in enumerate(prompts)) if f]
     if len(imgs) < 4: raise SystemExit('images failed - retry')

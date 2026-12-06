@@ -7,6 +7,7 @@ import os, re, json, time, random, subprocess, asyncio, urllib.parse, urllib.req
 LANGS = [('te', 'Telugu', 'te-IN-ShrutiNeural'), ('hi', 'Hindi', 'hi-IN-SwaraNeural'), ('en', 'English', 'en-IN-NeerjaNeural'),
          ('ta', 'Tamil', 'ta-IN-PallaviNeural'), ('kn', 'Kannada', 'kn-IN-SapnaNeural'), ('ml', 'Malayalam', 'ml-IN-SobhanaNeural'),
          ('mr', 'Marathi', 'mr-IN-AarohiNeural'), ('bn', 'Bengali', 'bn-IN-TanishaaNeural'), ('gu', 'Gujarati', 'gu-IN-DhwaniNeural')]
+LANGS_V = [(c, v) for c, _, v in LANGS]
 LOC = [('en', 'English'), ('hi', 'Hindi'), ('te', 'Telugu'), ('ta', 'Tamil'), ('kn', 'Kannada'), ('ml', 'Malayalam'), ('mr', 'Marathi'), ('bn', 'Bengali')]
 
 def get(url, data=None, headers=None, timeout=60, raw=False):
@@ -70,9 +71,44 @@ def script(subj, lang):
         except Exception as e: print('script retry', e)
     raise RuntimeError('script failed')
 
+MALE = {'te': 'te-IN-MohanNeural', 'hi': 'hi-IN-MadhurNeural', 'en': 'en-IN-PrabhatNeural', 'ta': 'ta-IN-ValluvarNeural', 'kn': 'kn-IN-GaganNeural',
+        'ml': 'ml-IN-MidhunNeural', 'mr': 'mr-IN-ManoharNeural', 'bn': 'bn-IN-BashkarNeural', 'gu': 'gu-IN-NiranjanNeural'}
+
 def voice_mp3(text, voice, out='/tmp/voice.mp3'):
+    try: return human_voice(text, voice, out)
+    except Exception as e:
+        print('human voice failed, simple voice used:', e)
+        import edge_tts; asyncio.run(edge_tts.Communicate(text, voice, rate='-3%').save(out)); return out
+
+def human_voice(text, voice, out):
+    """Human-like voice: sentence by sentence with natural pace and pitch changes, real pauses,
+    dialogue in quotes spoken by a second (other-gender) voice, then light room warmth so it does not sound robotic."""
     import edge_tts
-    asyncio.run(edge_tts.Communicate(text, voice, rate='+5%').save(out))
+    code = voice[:2]; other = MALE.get(code) if voice != MALE.get(code) else dict(LANGS_V).get(code, voice)
+    bits = [x for x in re.split(r'([\"\u201c\u201d][^\"\u201c\u201d]{3,}[\"\u201c\u201d])', text) if x.strip()]
+    parts = []
+    for x in bits:
+        q = x.strip()[0] in '"\u201c\u201d'
+        for sent in [y for y in re.split(r'(?<=[.!?\u0964,])\s+', x.strip(' "\u201c\u201d')) if y.strip()]:
+            parts.append((sent, other if q else voice))
+    files = []
+    for i, (sent, v) in enumerate(parts):
+        f = '/tmp/vp%d.mp3' % i
+        rate = '%+d%%' % random.randint(-8, 0); pitch = '%+dHz' % random.randint(-3, 3)
+        for _ in range(3):
+            try: asyncio.run(edge_tts.Communicate(sent, v, rate=rate, pitch=pitch).save(f)); break
+            except Exception as e: print('tts retry', e); time.sleep(3)
+        if not os.path.exists(f): continue
+        files.append(f)
+        gap = 0.55 if sent.rstrip()[-1:] in '.!?\u0964' else 0.22
+        g = '/tmp/vg%d.mp3' % i
+        subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', '%.2f' % (gap + random.uniform(0, 0.15)), '-q:a', '4', g], capture_output=True)
+        files.append(g)
+    if not files: raise RuntimeError('no tts')
+    open('/tmp/vlist.txt', 'w').write(''.join("file '%s'\n" % f for f in files if os.path.exists(f)))
+    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/vlist.txt', '-af',
+                    'highpass=f=70,equalizer=f=180:t=q:w=1:g=2,equalizer=f=3500:t=q:w=1:g=1.5,aecho=0.8:0.6:18:0.08,acompressor=threshold=-18dB:ratio=2.5,loudnorm=I=-15',
+                    '-ar', '44100', '-b:a', '160k', out], check=True, capture_output=True)
     return out
 
 def clean(src, dst, w, h):
