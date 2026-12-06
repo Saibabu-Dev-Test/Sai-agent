@@ -143,6 +143,41 @@
      "provider": null
     }
    }
+  },
+  "short4": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": false,
+     "kind": "quota",
+     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
+     "ts": 1796582666,
+     "time": "2026-12-07 00:14",
+     "run": "47684116025",
+     "doctor": {
+      "result": "skipped",
+      "file": null,
+      "sha": null,
+      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
+      "provider": null
+     }
+    }
+   ],
+   "last": {
+    "ok": false,
+    "kind": "quota",
+    "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
+    "ts": 1796582666,
+    "time": "2026-12-07 00:14",
+    "run": "47684116025",
+    "doctor": {
+     "result": "skipped",
+     "file": null,
+     "sha": null,
+     "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
+     "provider": null
+    }
+   }
   }
  }
 }
