@@ -34,5 +34,14 @@
     "ver": "1796535919631",
     "on": true,
     "t": "Sun 2026-12-06 10:15 AM IST (UTC+05:30)"
+  },
+  {
+    "name": "replace-strings-newchat-greeti",
+    "file": "replace-strings-newchat-greeti.js",
+    "desc": "“naa stories” → “my stories”, add “New Chat” button in chat list, set launch greeting to “Jai Shree Ram”.",
+    "use": "app open automatically applies changes; tap “New Chat” in chat list to start fresh.",
+    "ver": "1796541032708",
+    "on": true,
+    "t": "2026-12-06T07:10:34.572Z"
   }
 ]
