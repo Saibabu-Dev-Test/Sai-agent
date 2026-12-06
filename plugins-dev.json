@@ -31,62 +31,8 @@
     "file": "youtube-robot.js",
     "desc": "YouTube Robot: schedule, live status, Na Stories (mee story/prompt -> video), Videos (tap = full script)",
     "use": "Top lo 🎬 tap cheyyandi, leda /yt, /story",
-    "ver": "1796543364026",
+    "ver": "1796543364023",
     "on": true,
     "t": "Sun 2026-12-06 10:15 AM IST (UTC+05:30)"
-  },
-  {
-    "name": "replace-strings-newchat-greeti",
-    "file": "replace-strings-newchat-greeti.js",
-    "desc": "“naa stories” → “my stories”, add “New Chat” button in chat list, set launch greeting to “Jai Shree Ram”.",
-    "use": "app open automatically applies changes; tap “New Chat” in chat list to start fresh.",
-    "ver": "1796541032708",
-    "on": true,
-    "t": "2026-12-06T07:10:34.572Z"
-  },
-  {
-    "name": "greeting-remove-topbutton",
-    "file": "greeting-remove-topbutton.js",
-    "desc": "Opening screen lo “Jai Shree Ram” greeting add chestundi, top‑position button ni remove chestundi",
-    "use": "automatic (app start lo run avuthundi)",
-    "ver": "1796543601279",
-    "on": true,
-    "t": "2026-12-06T07:53:22.820Z"
-  },
-  {
-    "name": "top-bar-sai-agent",
-    "file": "top-bar-sai-agent.js",
-    "desc": "adds top bar with “Sai Agent” title, version label and shows all existing tabs (Tenglish)",
-    "use": "automatic – appears on app start, no command needed (Tenglish)",
-    "ver": "1796544573600",
-    "on": true,
-    "t": "2026-12-06T08:09:37.898Z"
-  },
-  {
-    "name": "restore-header",
-    "file": "restore-header.js",
-    "desc": "fixes invalid querySelector usage, removes “Jai Shree Ram”, and restores the original top‑bar layout with tabs (Tenglish)",
-    "use": "plugin runs automatically on app start (no command needed)",
-    "ver": "1796544832599",
-    "on": true,
-    "t": "2026-12-06T08:13:55.026Z"
-  },
-  {
-    "name": "hamburger-menu-tabs",
-    "file": "hamburger-menu-tabs.js",
-    "desc": "adds a ☰ header button that shows a sheet with all tabs; tap a tab to open it (Tenglish)",
-    "use": "top bar lo ☰ button tap chesthe “All Tabs” sheet ostundi, akkada tab meeda tap chesthe adhi open avuthundi (Tenglish)",
-    "ver": "1796544934954",
-    "on": true,
-    "t": "2026-12-06T08:15:36.904Z"
-  },
-  {
-    "name": "reinstall-11917",
-    "file": "reinstall-11917.js",
-    "desc": "reinstall app to version 1.9.17 by clearing stored data and reloading (Tenglish)",
-    "use": "top‑bar lo 🔄 button tap cheyyandi (or /reinstall command)",
-    "ver": "1796550474285",
-    "on": true,
-    "t": "2026-12-06T09:47:55.999Z"
   }
 ]
