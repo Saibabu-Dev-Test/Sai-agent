@@ -243,6 +243,16 @@ def animate(imgs, audio, clips=None, out='/tmp/short.mp4'):
     subprocess.run(args, check=True, capture_output=True)
     return out
 
+def publish_status():
+    """Made early, goes public exactly at its slot time (YouTube scheduled publish). If the slot already passed, public now."""
+    st = {'privacyStatus': os.environ.get('YT_PRIVACY', 'public'), 'selfDeclaredMadeForKids': False, 'containsSyntheticMedia': True}
+    pa = os.environ.get('PUBLISH_AT', '')
+    try:
+        if pa and time.mktime(time.strptime(pa, '%Y-%m-%dT%H:%M:%SZ')) - time.timezone > time.time() + 120:
+            st.update(privacyStatus='private', publishAt=pa); print('scheduled public at', pa, 'UTC')
+    except Exception as e: print('publishAt skip', e)
+    return st
+
 def upload(path, j, code, tag):
     form = urllib.parse.urlencode({'client_id': os.environ['YT_CLIENT_ID'].strip(), 'client_secret': os.environ['YT_CLIENT_SECRET'].strip(),
                                    'refresh_token': os.environ['YT_REFRESH_TOKEN'].strip(), 'grant_type': 'refresh_token'}).encode()
@@ -253,7 +263,7 @@ def upload(path, j, code, tag):
     desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + sx.strip() + ' #' + ' #'.join(tag.split() + [re.sub(r'\W', '', h) for h in (j.get('hashtags') or [])[:3]])
     meta = {'snippet': {'title': T(code), 'description': desc[:4900], 'tags': (j.get('tags') or [])[:15] + tag.split() + ([] if sx == '' else ['shorts']),
                         'categoryId': '27', 'defaultLanguage': code, 'defaultAudioLanguage': code},
-            'status': {'privacyStatus': os.environ.get('YT_PRIVACY', 'public'), 'selfDeclaredMadeForKids': False, 'containsSyntheticMedia': True},
+            'status': publish_status(),
             'localizations': {c: {'title': T(c), 'description': desc[:4900]} for c, _ in LOC if tt.get(c)}}
     vid = open(path, 'rb').read()
     req = urllib.request.Request('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status,localizations', data=json.dumps(meta).encode(), method='POST',

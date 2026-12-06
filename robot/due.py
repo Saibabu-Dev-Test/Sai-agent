@@ -6,10 +6,11 @@ now = time.time() + 19800; today = time.strftime('%Y-%m-%d', time.gmtime(now)); 
 try: done = json.load(open('done.json'))
 except Exception: done = {}
 d = done.get(today, [])
+LEAD = {'short': 35, 'long': 50, 'film': 60, 'series': 60}  # start early so the video is ready and goes public exactly on time
 for kind, slot, hh, mm in JOBS:
     key = '%s%d' % (kind, slot)
-    if hh * 60 + mm <= mins and key not in d and d.count('fail:' + key) < 3:
+    if hh * 60 + mm - LEAD[kind] <= mins and key not in d and d.count('fail:' + key) < 3:
         print('due', kind, slot)
-        with open(os.environ.get('GITHUB_OUTPUT', '/dev/null'), 'a') as o: o.write('kind=%s\nslot=%d\nkey=%s\ntoday=%s\n' % (kind, slot, key, today))
+        with open(os.environ.get('GITHUB_OUTPUT', '/dev/null'), 'a') as o: o.write('kind=%s\nslot=%d\nkey=%s\ntoday=%s\npublish=%s\n' % (kind, slot, key, today, time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.mktime(time.strptime(today + ' %02d:%02d' % (hh, mm), '%Y-%m-%d %H:%M')) - time.timezone - 19800))))
         break
 else: print('nothing due', today, mins)
