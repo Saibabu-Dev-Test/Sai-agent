@@ -1,74 +1,103 @@
-// restore-header plugin for Sai Agent
+// restore-header-fix plugin for Sai Agent
 (function () {
-  // helper to safely run async code
-  const safe = async (fn) => {
+  // helper to run async code safely
+  const safe = async fn => {
     try { await fn(); } catch (e) {
-      SA.say(`Error in restore-header: ${SA.esc(e.message)}`);
+      SA.say(`Error in restore-header-fix: ${SA.esc(e.message)}`);
     }
   };
 
   safe(async () => {
-    // 1️⃣ Find the top header bar (exact selector given by platform)
+    // 1️⃣ Find the main header element
     const header = document.querySelector('header');
     if (!header) return; // nothing to do
 
-    // 2️⃣ Remove any stray "Jai Shree Ram" texts left by previous plugins
+    // 2️⃣ Remove any leftover “Jai Shree Ram” text nodes inside the header
     const walker = document.createTreeWalker(header, NodeFilter.SHOW_TEXT, null, false);
-    const nodesToRemove = [];
+    const toRemove = [];
     while (walker.nextNode()) {
       const node = walker.currentNode;
       if (node.nodeValue && /Jai\s*Shree\s*Ram/i.test(node.nodeValue)) {
-        nodesToRemove.push(node);
+        toRemove.push(node);
       }
     }
-    nodesToRemove.forEach(n => n.parentNode.removeChild(n));
+    toRemove.forEach(n => n.parentNode.removeChild(n));
 
-    // 3️⃣ Clear existing header content and rebuild original layout
+    // 3️⃣ Clear header and mark it as restored
     header.innerHTML = '';
     header.setAttribute('data-plugin-header-restored', 'true');
 
-    // --- left part (hamburger, robot, title, version, status dot) ---
-    const leftDiv = SA.$('<div class="header-left"></div>');
-    const hamburger = SA.$('<button class="hdr-hamburger" title="Menu">☰</button>');
-    const robotImg = SA.$('<img class="hdr-robot" src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0iI2ZmZiI+PHBhdGggZD0iTTggM0M0LjYyIDMgMiA1LjYyIDIgOHY0YzAgMi4yMSAxLjc5IDQuMDEgNCA0LjAxczQuMDEtMS44IDQuMDEtNC4wMVY4YzAtMi4zOC0yLjYyLTUtNi00eiIvPjwvc3ZnPg==" alt="robot">');
-    const titleSpan = SA.$('<span class="hdr-title">Sai Agent <span class="hdr-version">v1.0</span></span>');
-    const statusDot = SA.$('<span class="hdr-status-dot" title="Online"></span>');
+    // --- Helper to create element with class(es) ---
+    const el = (tag, className, attrs = {}) => {
+      const e = document.createElement(tag);
+      if (className) e.className = className;
+      Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+      return e;
+    };
+
+    // --- Left side (hamburger, robot, title+version, green dot) ---
+    const leftDiv = el('div', 'header-left');
+
+    const hamburger = el('button', 'hdr-hamburger', {title: 'Menu'});
+    hamburger.textContent = '☰';
+
+    const robotImg = el('img', 'hdr-robot', {
+      src: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0iI2ZmZiI+PHBhdGggZD0iTTggM0M0LjYyIDMgMiA1LjYyIDIgOHY0YzAgMi4yMSAxLjc5IDQuMDEgNCA0LjAxczQuMDEtMS44IDQuMDEtNC4wMVY4YzAtMi4zOC0yLjYyLTUtNi00eiIvPjwvc3ZnPg==',
+      alt: 'robot'
+    });
+
+    const titleSpan = el('span', 'hdr-title');
+    titleSpan.innerHTML = `Sai Agent <span class="hdr-version">v1.0</span>`;
+
+    const statusDot = el('span', 'hdr-status-dot', {title: 'Online'});
 
     leftDiv.append(hamburger, robotImg, titleSpan, statusDot);
     header.append(leftDiv);
 
-    // --- right icons (Todos, Memory, Health) ---
-    const rightDiv = SA.$('<div class="header-right"></div>');
-    const todosBtn = SA.$('<button class="hdr-icon todos" title="Todos">🗒️<span class="todos-count">0</span></button>');
-    const memoryBtn = SA.$('<button class="hdr-icon memory" title="Memory">🧠</button>');
-    const healthBtn = SA.$('<button class="hdr-icon health" title="Health">❤️</button>');
+    // --- Right side icons (Todos, Memory, Health) ---
+    const rightDiv = el('div', 'header-right');
+
+    const todosBtn = el('button', 'hdr-icon todos', {title: 'Todos'});
+    todosBtn.innerHTML = '🗒️<span class="todos-count">0</span>';
+
+    const memoryBtn = el('button', 'hdr-icon memory', {title: 'Memory'});
+    memoryBtn.textContent = '🧠';
+
+    const healthBtn = el('button', 'hdr-icon health', {title: 'Health'});
+    healthBtn.textContent = '❤️';
+
     rightDiv.append(todosBtn, memoryBtn, healthBtn);
     header.append(rightDiv);
 
     // 4️⃣ Add navigation tabs below the header
-    const tabsContainer = SA.$('<div class="header-tabs"></div>');
+    const tabsContainer = el('div', 'header-tabs');
     const tabs = [
       {id: 'chat', label: 'Chat'},
       {id: 'my-stories', label: 'My Stories'},
       {id: 'youtube', label: 'YouTube'}
     ];
     tabs.forEach(t => {
-      const btn = SA.$(`<button class="tab-btn" data-tab="${t.id}">${t.label}</button>`);
-      // simple click handler – you can replace with real navigation if needed
+      const btn = el('button', 'tab-btn');
+      btn.dataset.tab = t.id;
+      btn.textContent = t.label;
       btn.addEventListener('click', () => {
-        // try to trigger existing navigation if it exists
+        // try to trigger existing navigation element
         const existing = document.querySelector(`[data-nav="${t.id}"]`);
         if (existing) existing.click();
-        // otherwise just mark active visually
-        tabsContainer.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b===btn));
+        // visual active state
+        tabsContainer.querySelectorAll('.tab-btn')
+          .forEach(b => b.classList.toggle('active', b === btn));
       });
-      tabsContainer.append(btn);
+      tabsContainer.appendChild(btn);
     });
-    // mark first tab active by default
-    tabsContainer.querySelector('.tab-btn').classList.add('active');
+    // first tab active
+    const firstBtn = tabsContainer.querySelector('.tab-btn');
+    if (firstBtn) firstBtn.classList.add('active');
+
+    // Insert tabs right after header
     header.parentNode.insertBefore(tabsContainer, header.nextSibling);
 
-    // 5️⃣ Add minimal CSS for the rebuilt header (scoped with data attribute)
+    // 5️⃣ Minimal CSS (scoped with data attribute)
     SA.addCSS(`
       header[data-plugin-header-restored] {
         display:flex; justify-content:space-between; align-items:center;
@@ -76,7 +105,9 @@
         border-bottom:1px solid var(--bd);
       }
       header[data-plugin-header-restored] .header-left,
-      header[data-plugin-header-restored] .header-right { display:flex; align-items:center; gap:0.5rem; }
+      header[data-plugin-header-restored] .header-right {
+        display:flex; align-items:center; gap:0.5rem;
+      }
       .hdr-hamburger { background:none; border:none; font-size:1.4rem; cursor:pointer; color:var(--fg); }
       .hdr-robot { width:24px; height:24px; }
       .hdr-title { font-weight:600; margin-left:0.4rem; }
@@ -89,12 +120,15 @@
       .header-tabs .tab-btn.active { color:var(--acc); border-bottom:2px solid var(--acc); }
     `);
 
-    // 6️⃣ Clean up any leftover top‑button added by greeting-remove-topbutton plugin
+    // 6️⃣ Remove any stray top‑button added by other plugins
     const topBtn = document.querySelector('#top-button, .top-button');
     if (topBtn) topBtn.remove();
 
-    // 7️⃣ Optional: keep version number in sync if stored elsewhere
+    // 7️⃣ Sync version number if stored in SA storage
     const storedVer = SA.get('sai-version');
-    if (storedVer) titleSpan.querySelector('.hdr-version').textContent = `v${storedVer}`;
+    if (storedVer) {
+      const verEl = titleSpan.querySelector('.hdr-version');
+      if (verEl) verEl.textContent = `v${storedVer}`;
+    }
   });
 })();
