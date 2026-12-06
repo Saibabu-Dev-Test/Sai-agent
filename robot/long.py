@@ -28,7 +28,8 @@ def plan():
     slot = int(os.environ['SLOT']) if os.environ.get('SLOT', '').strip() else {1: 0, 13: 1}.get(h, 0)
     k = (day * 2 + slot) % len(TOPICS); name, about = TOPICS[k]
     code, lang, voice = LANGS[(day + slot + 3) % len(LANGS)]
-    if os.environ.get('VOICE_LANG', '').strip(): code, lang, voice = next(x for x in LANGS if x[0] == os.environ['VOICE_LANG'].strip())
+    vl = (os.environ.get('VOICE_LANG') or 'te').strip()  # Telugu voice by default; other languages get subtitles
+    if vl: code, lang, voice = next(x for x in LANGS if x[0] == vl)
     head = ''
     if name in ('Politics', 'Indian Politics'):
         hl = news('India politics' if name == 'Indian Politics' else 'world politics')

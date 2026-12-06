@@ -37,7 +37,8 @@ def plan():
     t = time.gmtime(); day = int((time.time() - 1796495400) // 86400)  # day 0 = 2026-12-06 IST
     slot = int(os.environ['SLOT']) if os.environ.get('SLOT', '').strip() else {3: 0, 6: 1, 9: 2, 12: 3, 15: 4}.get(t.tm_hour, 0)
     code, lang, voice = LANGS[(day + slot) % len(LANGS)]
-    if os.environ.get('VOICE_LANG', '').strip(): code, lang, voice = next(x for x in LANGS if x[0] == os.environ['VOICE_LANG'].strip())
+    vl = (os.environ.get('VOICE_LANG') or 'te').strip()  # Telugu voice by default; other languages get subtitles
+    if vl: code, lang, voice = next(x for x in LANGS if x[0] == vl)
     if slot == 0:
         n = day + 1
         subj = 'Ramayanam (Valmiki Ramayana) daily series, episode %d: tell the next small part of the story in order (start from Bala Kanda for episode 1 and move forward one event per episode), with its moral.' % n
