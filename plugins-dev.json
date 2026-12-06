@@ -65,10 +65,10 @@
   {
     "name": "restore-header",
     "file": "restore-header.js",
-    "desc": "restores original top bar layout (hamburger, robot, title + version, green dot, action icons) and adds Chat / My Stories / YouTube tabs; rem",
-    "use": "automatically runs on app start (no command needed)",
-    "ver": "1796544725544",
+    "desc": "fixes invalid querySelector usage, removes “Jai Shree Ram”, and restores the original top‑bar layout with tabs (Tenglish)",
+    "use": "plugin runs automatically on app start (no command needed)",
+    "ver": "1796544832599",
     "on": true,
-    "t": "2026-12-06T08:12:08.929Z"
+    "t": "2026-12-06T08:13:55.026Z"
   }
 ]
