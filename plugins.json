@@ -3,7 +3,7 @@
     "name": "theme-toggle",
     "file": "theme-toggle.js",
     "desc": "Light/Dark theme toggle button & command (Tenglish)",
-    "use": "top lo \ud83c\udf19 button or \"/theme toggle|light|dark\"",
+    "use": "top lo 🌙 button or \"/theme toggle|light|dark\"",
     "ver": "1796327482439",
     "on": true,
     "t": "2026-12-03T19:51:24.580Z"
@@ -21,9 +21,18 @@
     "name": "reply-button-per-message",
     "file": "reply-button-per-message.js",
     "desc": "prati chat bubble lo reply button add chestundi (quick quote)",
-    "use": "message lo \u21a9\ufe0f button tap chesthe input lo quote ready avutundi",
+    "use": "message lo ↩️ button tap chesthe input lo quote ready avutundi",
     "ver": "1796371767746",
     "on": true,
     "t": "2026-12-04T08:09:29.468Z"
+  },
+  {
+    "name": "youtube-robot",
+    "file": "youtube-robot.js",
+    "desc": "YouTube robot em chestundo live ga chupistundi: ivvala schedule, status, live run, uploaded videos",
+    "use": "top lo 🎬 button or /yt",
+    "ver": "1796531609624",
+    "on": true,
+    "t": "Sun 2026-12-06 10:15 AM IST (UTC+05:30)"
   }
 ]

@@ -37,7 +37,8 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           cd robot
-          case "${{ steps.due.outputs.kind }}" in long) python long.py;; film|series) python film.py;; *) python yt.py;; esac
+          set -o pipefail
+          case "${{ steps.due.outputs.kind }}" in long) python long.py;; film|series) python film.py;; *) python yt.py;; esac 2>&1 | tee /tmp/out.log
       - if: steps.due.outputs.kind != ''
         name: save state
         run: |
@@ -48,6 +49,14 @@ jobs:
           ok = '${{ steps.make.outcome }}' == 'success'
           d = {k: v for k, v in d.items() if k >= day[:8]}; d.setdefault(day, []).append(key if ok else 'fail:' + key)
           json.dump(d, open('/tmp/done.json', 'w'))
+          import re, subprocess, time
+          try: v = json.loads(subprocess.run(['git', 'show', 'origin/state:videos.json'], capture_output=True, text=True).stdout or '[]')
+          except Exception: v = []
+          log = open('/tmp/out.log', errors='ignore').read() if __import__('os').path.exists('/tmp/out.log') else ''
+          tm = re.search(r'(?:title|long slot \d+|slot \d+)[: ]+(.{3,90})', log)
+          for u in re.findall(r'uploaded: (https://\S+)', log):
+              v.append({'day': day, 'key': key, 'url': u, 'title': tm.group(1).strip() if tm else key, 'time': time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 19800))})
+          json.dump(v[-60:], open('/tmp/videos.json', 'w'))
           P
-          cd /tmp && rm -rf st && git init -q st && cd st && cp /tmp/done.json . && (cp $GITHUB_WORKSPACE/robot/series.json . 2>/dev/null || true) && git checkout -q -b state && git add -A
+          cd /tmp && rm -rf st && git init -q st && cd st && cp /tmp/done.json /tmp/videos.json . && (cp $GITHUB_WORKSPACE/robot/series.json . 2>/dev/null || true) && git checkout -q -b state && git add -A
           git -c user.name="Sai Agent" -c user.email="sai-agent@users.noreply.github.com" commit -qm "state" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" state
