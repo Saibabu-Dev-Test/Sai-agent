@@ -79,10 +79,10 @@ def story_long(name, st, lang):
 def script(name, subj, lang):
     if isinstance(subj, dict): return story_long(name, subj, lang)
     """Step 1: small JSON (titles, tags, outline). Step 2: each part written separately (long JSON breaks)."""
-    p = ('%s\nPlan a 10 minute YouTube video in %s.' + talk(lang) + ' Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG curiosity-making English words for the thumbnail, e.g. NOBODY KNOWS THIS",'
+    p = (('%s\nPlan a 10 minute YouTube video in %s.' + talk(lang).replace('%', '%%') + ' Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG curiosity-making English words for the thumbnail, e.g. NOBODY KNOWS THIS",'
          ' "outline": ["8 short English points, one per part of the video, in order"],'
          ' "thumb_prompt": "English image prompt for a viral YouTube thumbnail: one bold subject close-up, shocked or curious expression or striking object, bright saturated colors, high contrast, simple background, no text",'
-         ' "titles": {%s}, "description": "3-4 lines in English, first person as the channel creator talking to viewers (e.g. In this video I tell...), natural and different every time, no clickbait, no ALL CAPS", "tags": ["25 high-search YouTube tags that match the topic, mix of English and %s words"], "hashtags": ["8 hashtags without # that exactly match this video topic (no generic ones like viral or trending)"]}' %
+         ' "titles": {%s}, "description": "3-4 lines in English, first person as the channel creator talking to viewers (e.g. In this video I tell...), natural and different every time, no clickbait, no ALL CAPS", "tags": ["25 high-search YouTube tags that match the topic, mix of English and %s words"], "hashtags": ["8 hashtags without # that exactly match this video topic (no generic ones like viral or trending)"]}') %
          (subj, lang, ', '.join('"%s": "catchy title in %s"' % (c, l) for c, l in LOC), lang))
     j = None
     for _ in range(4):
