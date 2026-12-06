@@ -13,7 +13,7 @@ jobs:
         with: { ref: robot }
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - run: pip install -q edge-tts && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >/dev/null
+      - run: pip install -q edge-tts gTTS && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >/dev/null
       - env:
           SLOT: ${{ github.event.inputs.slot }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
