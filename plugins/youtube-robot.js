@@ -14,6 +14,24 @@
   .ytr .tabs{display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap}.ytr input,.ytr select,.ytr textarea{width:100%;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:8px;font:inherit;margin:4px 0}
   .ytr textarea{min-height:240px;line-height:1.5}.ytr .mut{color:var(--mut);font-size:12px}.ytr .scr{white-space:pre-wrap;line-height:1.6;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px;max-height:60vh;overflow:auto}
   .ytr label{display:block;margin-top:6px;color:var(--mut);font-size:12px}`);
+  const INFO = `YOUTUBE ROBOT (Sai Agent, GitHub Actions, free):
+- Daily 10 videos (IST): 07:00 long video (facts/tech, 8-11 min) | 09:00 Short Ramayanam (animated) | 12:00 Short India trending news | 15:00 + 18:00 Shorts world trending | 19:00 long video | 20:00 animated short film (new genre daily) | 20:30 series episode | 21:00 Short Mahabharatam | 22:00 Short Bhagavad Gita.
+- Episodes by date: 2026-12-06 = Ep 1 for every series, next day Ep 2, then Ep 3... ("Ep N" in title). Short film and long videos are a new topic every day.
+- Upload on time: robot starts 35-60 min early and schedules YouTube publish at the slot time; if late, it goes public at once. Voice Telugu, subtitles in other languages.
+- Thumbnails: long/film get 3 styles; each one is live 24 h, the one with most views stays. Shorts feed does not show custom thumbnails.
+- Na Stories tab: write own story or idea, AI improve, "Video cheyyi" -> made in free time between slots (15-40 min).
+- Videos tab: tap a video = full script/dialogues.
+- Phone notification for every upload: ntfy app, topic sai-yt-7d8a4afb7e.
+- Copyright: story, voice, pictures original (AI tools), no music/clips. "Altered or synthetic content" label is on.
+MONETIZATION (YouTube Partner Program):
+- Cannot be switched on by the robot or any app. YouTube turns it on only after the channel qualifies and the owner applies.
+- Full ads: 1,000 subscribers + 4,000 public watch hours in last 12 months, OR 1,000 subscribers + 10 million public Shorts views in last 90 days.
+- Early tier (fan funding, memberships, Super Thanks): 500 subscribers + 3 public uploads in 90 days + 3,000 watch hours (12 months) or 3 million Shorts views (90 days).
+- Also needed: 2-step verification on the Google account, no active Community Guidelines strike, follow monetization policies, live in an eligible country (India is eligible), one linked AdSense account.
+- How to apply: YouTube Studio app/site -> Earn -> "Get notified when eligible", then Apply, accept terms, link AdSense; review usually takes about a month.
+- Risk: repetitive or mass-produced AI content can be rejected ("inauthentic content"). Original stories, own voice style and real value help.
+- Long video watch time counts towards 4,000 hours; Shorts views do not count as watch hours.`;
+  SA.addKnowledge && SA.addKnowledge('youtube-robot', INFO);
   const ist = () => new Date(Date.now() + 19800000);
   const j = async (u) => { const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
   const ago = (s) => { const m = Math.round((Date.now() - new Date(s)) / 60000); return m < 60 ? m + ' min mundu' : Math.round(m / 60) + ' gantala mundu'; };
@@ -34,11 +52,11 @@
 
   let tab = 'sched', box = null;
   function frame(inner) {
-    box.innerHTML = '<div class="ytr"><div class="tabs">' + [['sched', '📅 Schedule'], ['stories', '✍️ Na Stories'], ['videos', '🎞️ Videos']].map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('') + '</div><div id="ytr-in">' + inner + '</div></div>';
+    box.innerHTML = '<div class="ytr"><div class="tabs">' + [['sched', '📅 Schedule'], ['stories', '✍️ Na Stories'], ['videos', '🎞️ Videos'], ['info', 'ℹ️ Info & 💰']].map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('') + '</div><div id="ytr-in">' + inner + '</div></div>';
     box.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; show(); }));
     return box.querySelector('#ytr-in');
   }
-  function show() { if (tab === 'sched') return renderSched(); if (tab === 'stories') return renderStories(); return renderVideos(); }
+  function show() { if (tab === 'sched') return renderSched(); if (tab === 'stories') return renderStories(); if (tab === 'info') { frame('<div class="scr">' + E(INFO) + '</div><div class="mut">Doubts unte chat lo adagandi – ee info tho Sai Agent answer chestundi.</div><a href="https://studio.youtube.com/" target="_blank">💰 YouTube Studio → Earn</a>'); return; } return renderVideos(); }
 
   async function renderSched() {
     const el = frame('Loading...');
@@ -148,5 +166,6 @@
   place(); setTimeout(place, 1500); setTimeout(place, 5000);
   if (!SA.get('shown2', false)) { SA.set('shown2', true); SA.say('🎬 **YouTube Robot** – top lo ☰ pakkana 🎬 tap cheyyandi. ✍️ **Na Stories** lo mee story/prompt rasi video cheyinchandi, 🎞️ **Videos** lo video tap cheste full script vastundi. (`/yt`, `/story`)'); }
   SA.addCommand('yt', 'YouTube robot status: /yt', async () => open('sched'));
+  SA.addCommand('ytinfo', 'YouTube robot info + monetization: /ytinfo', async () => open('info'));
   SA.addCommand('story', 'Mee story / prompt tho YouTube video: /story', async () => open('stories'));
 })();

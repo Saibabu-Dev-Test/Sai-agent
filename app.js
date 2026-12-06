@@ -521,7 +521,7 @@ MEMORY (facts about the user):
 ${mem}
 
 OPEN TO-DOS:
-${open}`;
+${open}` + (window.__saKnow && Object.keys(window.__saKnow).length ? '\n\nPLUGIN KNOWLEDGE (use it to answer the user):\n' + Object.values(window.__saKnow).join('\n\n') : '');
 }
 
 /* ================= Providers + fallback chain ================= */
@@ -2165,6 +2165,7 @@ function plugApi(name) {
     addCommand: (c, desc, fn) => { c = '/' + String(c).replace(/^\//, '').toLowerCase(); PLUG.cmds[c] = { fn, desc: desc || '', plugin: name }; },
     addCSS: (css) => { const st = document.createElement('style'); st.dataset.plugin = name; st.textContent = css; document.head.appendChild(st); return st; },
     addHeaderButton: (icon, title, fn) => { const b = document.createElement('button'); b.className = 'ib'; b.title = title || ''; b.textContent = icon; b.dataset.plugin = name; b.onclick = fn; const h = document.querySelector('header'); const set = h && h.querySelector('#btnSet, [title*="Settings"], .ib:last-child'); if (h) h.insertBefore(b, set || null); return b; },
+    addKnowledge: (key, text) => { (window.__saKnow = window.__saKnow || {})[String(key)] = String(text).slice(0, 6000); },
     say: (t) => addSys(String(t)), toast: (t) => toast(String(t)),
     ask: async (prompt, system) => { const r = await callLLM([{ role: 'system', content: system || 'You are a helpful assistant. Reply in simple Tenglish.' }, { role: 'user', content: String(prompt) }], null, null, { timeoutMs: 60000 }); return stripThink(r.text); },
     get: (k, d) => store.get(ns + k, d), set: (k, v) => store.set(ns + k, v),
@@ -2187,6 +2188,7 @@ const PLUG_DOC = `Plugin API (object SA is passed in; plain browser JS, no impor
 SA.addCommand(name, desc, async (argText) => {...})  // chat command like /name
 SA.addCSS(cssText)                                    // add styles (theme vars: --bg --bg2 --fg --mut --bd --acc)
 SA.addHeaderButton(emoji, title, onClick)             // small button in top bar
+SA.addKnowledge(key, text)  // facts the chat AI uses to answer doubts
 SA.github(path, opts)  // owner only: /contents/stories|scripts|thumbs/... on state branch, workflow dispatch
 SA.say(markdownText)  SA.toast(text)                  // show message in chat / small popup
 SA.ask(prompt, systemOptional) -> Promise<string>      // ask the AI (free chain)
