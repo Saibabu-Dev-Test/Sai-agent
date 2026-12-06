@@ -1,6 +1,6 @@
 name: youtube-shorts
 on:
-  schedule: [{ cron: '30 3,6,9,12,15 * * *' }]   # 9AM Ramayanam, 12PM India, 3PM+6PM world, 9PM Mahabharatam/Gita (IST)
+
   workflow_dispatch:
     inputs:
       slot: { description: '0 Ramayanam, 1 India, 2-3 world, 4 Mahabharatam/Gita', default: '0' }
