@@ -58,6 +58,7 @@ def story(kind, day, lang, series):
     return j
 
 if __name__ == '__main__':
+    from yt import token; token(); print('youtube login ok')  # fail fast before making the video
     day, kind, code, lang, voice = plan()
     try: series = json.load(open('series.json'))
     except Exception: series = {}

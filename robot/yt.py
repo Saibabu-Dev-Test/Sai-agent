@@ -246,7 +246,7 @@ def animate(imgs, audio, clips=None, out='/tmp/short.mp4'):
 def upload(path, j, code, tag):
     form = urllib.parse.urlencode({'client_id': os.environ['YT_CLIENT_ID'].strip(), 'client_secret': os.environ['YT_CLIENT_SECRET'].strip(),
                                    'refresh_token': os.environ['YT_REFRESH_TOKEN'].strip(), 'grant_type': 'refresh_token'}).encode()
-    at = json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
+    at = token()
     tt = j.get('titles') or {}
     sx = '' if os.environ.get('LONG') else ' #Shorts'
     def T(c): return ((tt.get(c) or tt.get('en') or tag).strip()[:88] + sx)[:100]
@@ -265,7 +265,9 @@ def upload(path, j, code, tag):
 def token():
     form = urllib.parse.urlencode({'client_id': os.environ['YT_CLIENT_ID'].strip(), 'client_secret': os.environ['YT_CLIENT_SECRET'].strip(),
                                    'refresh_token': os.environ['YT_REFRESH_TOKEN'].strip(), 'grant_type': 'refresh_token'}).encode()
-    return json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
+    try: return json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
+    except urllib.error.HTTPError as e:
+        err = json.loads(e.read() or b'{}'); raise SystemExit('YouTube login failed: %s %s' % (err.get('error'), err.get('error_description', '')))
 
 def srt_time(t): return '%02d:%02d:%02d,%03d' % (t // 3600, t % 3600 // 60, int(t % 60), int(t * 1000) % 1000)
 
@@ -295,6 +297,7 @@ def captions(vid, text, total, src_lang, targets):
         except Exception as e: print('subtitle upload fail', code, getattr(e, 'read', lambda: b'')()[:200] or e)
 
 if __name__ == '__main__':
+    token(); print('youtube login ok')  # fail fast before making the video
     slot, code, lang, voice, subj, tag = plan()
     print('slot', slot, lang, '|', subj)
     j = script(subj, lang); print('narration:', j['narration'][:200])

@@ -124,6 +124,7 @@ def set_thumb(vid, path):
     except Exception as e: print('thumbnail not set (channel needs phone verification for custom thumbnails):', getattr(e, 'read', lambda: b'')()[:200] or e)
 
 if __name__ == '__main__':
+    from yt import token; token(); print('youtube login ok')  # fail fast before making the video
     slot, code, lang, voice, name, subj = plan()
     print('long slot', slot, name, lang)
     j = script(name, subj, lang)
