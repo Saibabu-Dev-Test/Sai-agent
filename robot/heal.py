@@ -1,0 +1,442 @@
+"""Sai Agent robot - self-healing helpers (all free).
+retry with backoff + provider fallback chains for every step, so one dead free service never stops a video:
+  text : Groq -> Gemini -> OpenRouter :free -> HF router -> Pollinations (POST, gen, GET)
+  image: (caller's Pollinations try) -> Pollinations turbo -> HF FLUX Space -> AI Horde -> Wikimedia Commons photo -> own art card
+  voice: edge-tts -> gTTS -> espeak-ng
+  video: fancy ffmpeg build -> simple slideshow (Ken Burns-free, always works)
+  upload: retry transient errors; quota/login errors -> clear REASON line (save_state writes it to reasons.json)
+A provider that answers 401/402/403/410 is marked dead for the rest of this run (no time wasted on it again).
+Self-test (no network, no upload): python heal.py --selftest"""
+import os, re, json, time, random, subprocess, socket, urllib.parse, urllib.request, urllib.error
+
+DEAD = {}  # provider -> why (this run only)
+UA = {'User-Agent': 'SaiAgentRobot/1.0 (https://github.com/Saibabu-Dev-Test/Sai-agent)'}  # Wikimedia asks for a real UA
+
+def say(*a): print('[heal]', *a, flush=True)
+
+def reason(kind, msg):
+    """One clear line the save_state step stores in reasons.json (the app shows it)."""
+    print('REASON: %s | %s' % (kind, re.sub(r'\s+', ' ', str(msg))[:300]), flush=True)
+
+def http(url, data=None, headers=None, timeout=60, raw=False):
+    h = dict(UA); h.update(headers or {})
+    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=h), timeout=timeout) as r:
+        b = r.read(); return b if raw else b.decode('utf-8', 'replace')
+
+def code_of(e): return getattr(e, 'code', 0) or 0
+
+def is_dead(e):
+    """Errors that will not get better by waiting (bad key, paid only, model gone)."""
+    return code_of(e) in (401, 402, 403, 404, 410)
+
+def transient(e):
+    if isinstance(e, (socket.timeout, TimeoutError, ConnectionError)): return True
+    if isinstance(e, urllib.error.HTTPError): return e.code in (408, 425, 429, 500, 502, 503, 504)
+    if isinstance(e, urllib.error.URLError): return True
+    return 'timed out' in str(e).lower() or 'temporarily' in str(e).lower()
+
+def retry(fn, tries=3, base=4, what='', dead_key=None):
+    """Run fn(); on transient errors wait base, 2*base, 4*base (+jitter) and try again."""
+    last = None
+    soft = bool(dead_key and dead_key.startswith('pollinations'))  # free no-key service: 402 = 'busy, wait', not 'paid only'
+    if soft: base = max(base, 20)
+    for k in range(tries):
+        try: return fn()
+        except SystemExit: raise
+        except Exception as e:
+            last = e
+            busy402 = soft and code_of(e) == 402
+            if dead_key and is_dead(e) and not busy402: DEAD[dead_key] = str(e)[:80]; say(what or dead_key, 'off for this run:', str(e)[:100]); break
+            if k < tries - 1 and (busy402 or transient(e) or not isinstance(e, urllib.error.HTTPError)):
+                w = base * (2 ** k) + random.uniform(0, base); say(what, 'retry in %ds:' % w, str(e)[:120]); time.sleep(w)
+            else: break
+    raise last
+
+def chain(steps, what):
+    """steps = [(name, fn, tries)]: first one that returns something wins."""
+    errs = []
+    for name, fn, tries in steps:
+        if name in DEAD: continue
+        try:
+            out = retry(fn, tries, what='%s %s' % (what, name), dead_key=name)
+            if out: 
+                if errs: say(what, 'done by', name, 'after', len(errs), 'failed')
+                return out
+            errs.append(name + ': empty')
+        except SystemExit: raise
+        except Exception as e: errs.append('%s: %s' % (name, str(e)[:90])); say(what, name, 'fail', str(e)[:120])
+    raise RuntimeError('%s: all free providers failed (%s)' % (what, ' ; '.join(errs)[:600]))
+
+# ---------------- text AI ----------------
+def _oa(url, key, model, prompt, timeout=150, extra=None):
+    h = {'Content-Type': 'application/json'}
+    if key: h['Authorization'] = 'Bearer ' + key
+    h.update(extra or {})
+    t = http(url, json.dumps({'model': model, 'messages': [{'role': 'user', 'content': prompt}]}).encode(), h, timeout)
+    j = json.loads(t); c = j['choices'][0]['message'].get('content') or ''
+    if not c.strip(): raise RuntimeError('empty reply')
+    return c
+
+def env(*names):
+    for n in names:
+        v = re.sub(r'[^\x21-\x7e]', '', os.environ.get(n, ''))
+        if v: return v
+    return ''
+
+def text(prompt, timeout=150):
+    groq, gem, orr, hf = env('GROQ_KEY', 'GROQ_API_KEY'), env('GEMINI_KEY', 'GEMINI_API_KEY'), env('OPENROUTER_KEY', 'OPENROUTER_API_KEY'), env('HF_TOKEN')
+    steps = []
+    if groq:
+        for m in ('openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'):  # separate free limits per model
+            steps.append(('groq:' + m, lambda m=m: _oa('https://api.groq.com/openai/v1/chat/completions', groq, m, prompt, timeout), 2))
+    if gem:
+        for m in ('gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'):
+            steps.append(('gemini:' + m, lambda m=m: _oa('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', gem, m, prompt, timeout), 2))
+    if orr:
+        for m in ('openrouter/free', 'meta-llama/llama-3.3-70b-instruct:free', 'deepseek/deepseek-chat-v3-0324:free'):
+            steps.append(('openrouter:' + m, lambda m=m: _oa('https://openrouter.ai/api/v1/chat/completions', orr, m, prompt, timeout, {'X-Title': 'Sai Agent robot'}), 2))
+    if hf: steps.append(('hf-router', lambda: _oa('https://router.huggingface.co/v1/chat/completions', hf, 'meta-llama/Llama-3.3-70B-Instruct', prompt, timeout), 1))
+    # free, no key (rate limited per IP -> longer backoff)
+    steps.append(('pollinations', lambda: http('https://text.pollinations.ai/', json.dumps({'messages': [{'role': 'user', 'content': prompt}], 'model': 'openai'}).encode(), {'Content-Type': 'application/json'}, 180), 3))
+    steps.append(('pollinations-gen', lambda: _oa('https://gen.pollinations.ai/v1/chat/completions', '', 'openai', prompt, 180), 3))
+    if len(prompt) < 6000: steps.append(('pollinations-get', lambda: http('https://text.pollinations.ai/' + urllib.parse.quote(prompt[:6000]) + '?model=openai', timeout=180), 2))
+    try: return chain(steps, 'text')
+    except RuntimeError:
+        say('text: every provider failed once, waiting 60s for free limits, last try'); time.sleep(60)
+        for k in [k for k in DEAD if k.startswith('pollinations')]: DEAD.pop(k, None)
+        return chain([s for s in steps if s[0].startswith('pollinations')], 'text (last try)')
+
+# ---------------- images ----------------
+def _save_img(b, f, w, h):
+    if not b or len(b) < 5000: raise RuntimeError('image too small')
+    open(f + '.src', 'wb').write(b)
+    subprocess.run(['ffmpeg', '-y', '-i', f + '.src', '-vf', 'scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d' % (w, h, w, h), '-q:v', '2', f], check=True, capture_output=True)
+    return f
+
+def _pol(prompt, f, w, h, model):
+    u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt[:700]) + '?width=%d&height=%d&nologo=true&model=%s&seed=%d' % (w, h + 64, model, random.randint(1, 10**6))
+    b = http(u, timeout=150, raw=True)
+    if len(b) < 5000: raise RuntimeError('image too small')
+    open(f + '.raw', 'wb').write(b)  # cut the bottom strip (free service mark)
+    subprocess.run(['ffmpeg', '-y', '-i', f + '.raw', '-vf', 'crop=iw:ih*%d/%d:0:0,scale=%d:%d' % (h, h + 64, w, h), '-q:v', '2', f], check=True, capture_output=True)
+    return f
+
+def _hf_space(prompt, f, w, h):
+    tok = env('HF_TOKEN'); hd = {'Content-Type': 'application/json'}
+    if tok: hd['Authorization'] = 'Bearer ' + tok
+    base = 'https://black-forest-labs-flux-1-schnell.hf.space/gradio_api'
+    eid = json.loads(http(base + '/call/infer', json.dumps({'data': [prompt[:600], 0, True, min(1024, w - w % 16), min(1024, h - h % 16), 4]}).encode(), hd, 60))['event_id']
+    txt = http(base + '/call/infer/' + eid, None, hd, 180)
+    ev = re.findall(r'event: (\w+)\ndata: (.*)', txt)
+    if not ev or ev[-1][0] != 'complete': raise RuntimeError('HF space: ' + (ev[-1][1][:80] if ev else txt[:80]))
+    d = json.loads(ev[-1][1])[0]; u = d.get('url') or (base + '/file=' + d['path'])
+    return _save_img(http(u, None, hd, 120, raw=True), f, w, h)
+
+HORDE_BUDGET = [float(os.environ.get('HORDE_BUDGET', '900'))]  # seconds per run for the slow free queue
+
+def _horde(prompt, f, w, h):
+    if HORDE_BUDGET[0] <= 30: raise RuntimeError('horde time budget used')
+    t0 = time.time(); hd = {'apikey': '0000000000', 'Content-Type': 'application/json', 'Client-Agent': 'sai-agent:1:github'}
+    sw, sh = (768, 448) if w > h else ((448, 768) if h > w else (512, 512))
+    r = json.loads(http('https://aihorde.net/api/v2/generate/async', json.dumps({'prompt': prompt[:900], 'params': {'width': sw, 'height': sh, 'steps': 20, 'n': 1}, 'nsfw': False, 'censor_nsfw': True, 'r2': True}).encode(), hd, 60))
+    rid = r['id']; lim = min(240, HORDE_BUDGET[0])
+    try:
+        while time.time() - t0 < lim:
+            time.sleep(8)
+            if json.loads(http('https://aihorde.net/api/v2/generate/check/' + rid, None, hd, 30)).get('done'): break
+        else: raise RuntimeError('horde queue too slow')
+        g = json.loads(http('https://aihorde.net/api/v2/generate/status/' + rid, None, hd, 60))['generations'][0]['img']
+        b = http(g, raw=True, timeout=120) if g.startswith('http') else __import__('base64').b64decode(g)
+        return _save_img(b, f, w, h)
+    finally:
+        HORDE_BUDGET[0] -= time.time() - t0
+        try: urllib.request.urlopen(urllib.request.Request('https://aihorde.net/api/v2/generate/status/' + rid, method='DELETE', headers=hd), timeout=15)
+        except Exception: pass
+
+def _commons(prompt, f, w, h):
+    """Real free-licence photo from Wikimedia Commons matching the main words of the prompt."""
+    words = [x for x in re.findall(r'[A-Za-z]{4,}', prompt) if x.lower() not in {'cinematic', 'highly', 'detailed', 'vibrant', 'realistic', 'photo', 'style', 'vertical', 'image', 'scene', 'animated', 'movie', 'with', 'that', 'this', 'from', 'into', 'their', 'text', 'light', 'lighting', 'colors', 'colours', 'shot', 'close'}][:4]
+    if not words: raise RuntimeError('no words')
+    api = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|mime&iiurlwidth=%d&gsrsearch=' % max(w, h)
+    for q in (' '.join(words), ' '.join(words[:2])):
+        pages = (json.loads(http(api + urllib.parse.quote('filetype:bitmap ' + q), timeout=30)).get('query') or {}).get('pages') or {}
+        for p in sorted(pages.values(), key=lambda x: x.get('index', 99)):
+            ii = (p.get('imageinfo') or [{}])[0]
+            if ii.get('mime') in ('image/jpeg', 'image/png') and ii.get('thumburl'):
+                try: return _save_img(http(ii['thumburl'], timeout=60, raw=True), f, w, h)
+                except Exception as e: say('commons image skip', str(e)[:80])
+    raise RuntimeError('no commons photo')
+
+def art_card(f, w, h):
+    c = ['0x%06x' % random.randint(0, 0xffffff) for _ in range(3)]
+    subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'gradients=s=%dx%d:c0=%s:c1=%s:c2=%s:n=3:seed=%d' % (w, h, c[0], c[1], c[2], random.randint(1, 9999)),
+                    '-vf', 'noise=alls=8:allf=t', '-frames:v', '1', '-q:v', '2', f], check=True, capture_output=True)
+    say('own art card used'); return f
+
+def image(prompt, f, w, h, skip_first=True):
+    """Backup pictures when the main free picture service is busy. Always returns a picture."""
+    steps = [] if skip_first else [('pollinations-img', lambda: _pol(prompt, f, w, h, 'flux'), 2)]
+    steps += [('pollinations-turbo', lambda: _pol(prompt, f, w, h, 'turbo'), 2),
+              ('hf-flux-space', lambda: _hf_space(prompt, f, w, h), 1),
+              ('ai-horde', lambda: _horde(prompt, f, w, h), 1),
+              ('wikimedia', lambda: _commons(prompt, f, w, h), 2)]
+    try: return chain(steps, 'image')
+    except Exception as e: say(str(e)[:200]); return art_card(f, w, h)
+
+# ---------------- voice ----------------
+def tts(text, voice, out):
+    """edge-tts -> gTTS -> espeak-ng. Raises only if all three fail."""
+    import asyncio
+    def edge():
+        import edge_tts; asyncio.run(edge_tts.Communicate(text, voice, rate='-3%').save(out)); return out if os.path.getsize(out) > 1000 else None
+    def gtts():
+        from gtts import gTTS; gTTS(text, lang=voice[:2]).save(out); return out
+    def espeak():
+        wav = out + '.wav'; subprocess.run(['espeak-ng', '-v', voice[:2], '-s', '150', '-w', wav, text[:20000]], check=True, capture_output=True)
+        subprocess.run(['ffmpeg', '-y', '-i', wav, '-ar', '44100', '-b:a', '128k', out], check=True, capture_output=True); return out
+    return chain([('edge-tts', edge, 3), ('gtts', gtts, 3), ('espeak-ng', espeak, 1)], 'voice')
+
+# ---------------- video ----------------
+def _dur(f):
+    try: return float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], capture_output=True, text=True).stdout.strip())
+    except Exception: return 0.0
+
+def slideshow(imgs, audio, out, w=1920, h=1080, fps=25):
+    """Last-resort video: plain picture slideshow + voice. Very simple ffmpeg, so it nearly always works."""
+    imgs = [x for x in imgs if x and os.path.exists(x)]
+    if not imgs: imgs = [art_card('/tmp/heal_card.jpg', w, h)]
+    total = max(_dur(audio), 3.0) + 0.5; seg = total / len(imgs)
+    lst = '/tmp/heal_list.txt'
+    with open(lst, 'w') as fh:
+        for x in imgs: fh.write("file '%s'\nduration %.3f\n" % (x, seg))
+        fh.write("file '%s'\n" % imgs[-1])
+    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-i', audio, '-vf',
+                    'scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d,format=yuv420p' % (w, h, w, h, fps),
+                    '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-c:a', 'aac', '-b:a', '128k', '-shortest', out], check=True, capture_output=True)
+    say('simple slideshow video made (fancy build failed)'); return out
+
+def video(build_fn, imgs, audio, out, w, h, fps):
+    """Try the fancy build; if ffmpeg breaks, make a simple slideshow so a video always gets made."""
+    try: return build_fn()
+    except Exception as e:
+        err = getattr(e, 'stderr', b'') or b''
+        say('video build failed:', str(e)[:150], (err[-300:].decode('utf-8', 'replace') if isinstance(err, bytes) else str(err)[-300:]))
+        return slideshow(imgs, audio, out, w, h, fps)
+
+
+# ---------------- real photos (people = ORIGINAL photos only, never AI faces) ----------------
+CREDITS = []  # photo credits for the video description (Wikimedia attribution)
+
+def _strip(h): return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', h or '')).strip()
+
+def commons_info(file_title):
+    """Author + licence of a Commons file, for the credit line."""
+    try:
+        j = json.loads(http('https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=1600&titles=' + urllib.parse.quote(file_title), timeout=30))
+        ii = list(j['query']['pages'].values())[0]['imageinfo'][0]; md = ii.get('extmetadata') or {}
+        lic = _strip((md.get('LicenseShortName') or {}).get('value', ''))
+        return {'url': ii.get('thumburl') or ii.get('url'), 'mime': ii.get('mime'), 'license': lic,
+                'author': _strip((md.get('Artist') or {}).get('value', ''))[:60] or 'Wikimedia Commons',
+                'free': not re.search(r'fair use|non-free', lic, re.I)}
+    except Exception as e: say('commons info fail', str(e)[:80]); return None
+
+def wiki_topic(q, lang=None):
+    """Wikipedia page for a trending topic: title, short facts, is it a person, and its lead photo file.
+    Hindi / Telugu trend titles are searched on that language's Wikipedia when English has nothing."""
+    if lang is None:
+        langs = ['hi', 'en'] if re.search('[\u0900-\u097f]', q) else (['te', 'en'] if re.search('[\u0c00-\u0c7f]', q) else ['en'])
+        for lg in langs:
+            r = wiki_topic(q, lg)
+            if r: return r
+        return None
+    try:
+        j = json.loads(http('https://%s.wikipedia.org/w/api.php?action=query&format=json&redirects=1&generator=search&gsrlimit=1&gsrsearch=%s&prop=pageimages|extracts|pageprops&piprop=name&exintro=1&explaintext=1&exsentences=6' % (lang, urllib.parse.quote(q)), timeout=30))
+        p = list((j.get('query') or {}).get('pages', {}).values())[0]
+    except Exception as e: say('wikipedia search fail', q, str(e)[:80]); return None
+    qid = (p.get('pageprops') or {}).get('wikibase_item'); person = False
+    if qid:
+        try:
+            c = json.loads(http('https://www.wikidata.org/w/api.php?action=wbgetclaims&format=json&property=P31&entity=' + qid, timeout=30))
+            person = any(((x.get('mainsnak') or {}).get('datavalue') or {}).get('value', {}).get('id') == 'Q5' for x in c.get('claims', {}).get('P31', []))
+        except Exception as e: say('wikidata fail', str(e)[:80])
+    return {'title': p.get('title'), 'extract': p.get('extract', ''), 'person': person, 'image': p.get('pageimage'), 'lang': lang,
+            'url': 'https://%s.wikipedia.org/wiki/%s' % (lang, urllib.parse.quote((p.get('title') or '').replace(' ', '_')))}
+
+def real_photos(name, n, w, h, prefix='/tmp/real', lead_file=None, extra_urls=()):
+    """Up to n real photos: Wikipedia lead photo, then more Commons photos of the same name, then news pictures (credited)."""
+    out, seen = [], set()
+    def take(url, credit):
+        f = '%s%d.jpg' % (prefix, len(out))
+        try: _save_img(http(url, timeout=60, raw=True), f, w, h); out.append(f); CREDITS.append(credit); return True
+        except Exception as e: say('photo skip', str(e)[:80]); return False
+    files = ['File:' + lead_file] if lead_file else []
+    try:
+        j = json.loads(http('https://commons.wikimedia.org/w/api.php?action=query&format=json&list=search&srnamespace=6&srlimit=12&srsearch=' + urllib.parse.quote('filetype:bitmap "%s"' % name), timeout=30))
+        files += [x['title'] for x in j.get('query', {}).get('search', [])]
+    except Exception as e: say('commons search fail', str(e)[:80])
+    for ft in files:
+        if len(out) >= n: break
+        if ft in seen or re.search(r'logo|signature|flag|map|\.svg|\.pdf', ft, re.I): continue
+        seen.add(ft); info = commons_info(ft)
+        if info and info['free'] and info['url'] and info['mime'] in ('image/jpeg', 'image/png'):
+            take(info['url'], '%s by %s (%s), via Wikimedia Commons' % (ft.replace('File:', ''), info['author'], info['license'] or 'free licence'))
+    for u, src in extra_urls:
+        if len(out) >= n: break
+        if u and u not in seen: seen.add(u); take(u, 'News photo: %s' % (src or 'news source'))
+    return out
+
+def text_card(lines, f, w, h, code='te', zoom_seed=None):
+    """Local picture: colour background + big text (a fact of the story). Needs no internet."""
+    from PIL import Image, ImageDraw, ImageFilter
+    random.seed(zoom_seed)
+    c1 = tuple(random.randint(10, 90) for _ in range(3)); c2 = tuple(random.randint(90, 200) for _ in range(3))
+    im = Image.new('RGB', (w, h), c1); d = ImageDraw.Draw(im)
+    for y in range(h): d.line([(0, y), (w, y)], fill=tuple(int(c1[i] + (c2[i] - c1[i]) * y / h) for i in range(3)))
+    try:
+        from thumb import local_font, wrap
+        size = max(28, int(min(w, h) / 12)); fnt = local_font(code, size)
+    except Exception:
+        from PIL import ImageFont; size = max(28, int(min(w, h) / 12)); fnt = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', size)
+        def wrap(dd, t, ff, mw):
+            ls, cur = [], ''
+            for x in t.split():
+                tt = (cur + ' ' + x).strip()
+                if dd.textlength(tt, font=ff) <= mw or not cur: cur = tt
+                else: ls.append(cur); cur = x
+            return ls + ([cur] if cur else [])
+    ls = []
+    for t in lines: ls += wrap(d, str(t), fnt, int(w * 0.84))
+    ls = ls[:7]; y = (h - len(ls) * size * 1.3) / 2
+    for l in ls:
+        x = (w - d.textlength(l, font=fnt)) / 2
+        d.text((x + 3, y + 3), l, font=fnt, fill=(0, 0, 0)); d.text((x, y), l, font=fnt, fill=(255, 255, 255)); y += size * 1.3
+    im.save(f, quality=92); return f
+
+def kenburns(imgs, audio, out, w=1920, h=1080, fps=25):
+    """Slow zoom/pan on each picture (no xfade, no overlay) + voice, always yuv420p."""
+    total = max(_dur(audio), 3.0) + 0.8; n = len(imgs); seg = total / n; fr = max(2, int(seg * fps)); parts = []
+    for i, f in enumerate(imgs):
+        o = '/tmp/kb%d.mp4' % i
+        z = ["z='min(zoom+0.0008,1.18)'", "z='max(1.18-0.0008*on,1)'"][i % 2]
+        subprocess.run(['ffmpeg', '-y', '-loop', '1', '-i', f, '-vf', 'scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,zoompan=%s:x=\'iw/2-(iw/zoom/2)\':y=\'ih/2-(ih/zoom/2)\':d=%d:s=%dx%d:fps=%d,format=yuv420p' % (w * 2, h * 2, w * 2, h * 2, z, fr, w, h, fps),
+                        '-frames:v', str(fr), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
+        parts.append(o)
+    open('/tmp/kb.txt', 'w').write(''.join("file '%s'\n" % p for p in parts))
+    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/kb.txt', '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+                    '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-color_range', 'tv', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', out], check=True, capture_output=True)
+    return out
+
+# ---------------- video health check (never upload a black / unplayable video) ----------------
+def probe(path):
+    try:
+        j = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', path], capture_output=True, text=True).stdout or '{}')
+    except Exception: j = {}
+    v = [s for s in j.get('streams', []) if s.get('codec_type') == 'video']; a = [s for s in j.get('streams', []) if s.get('codec_type') == 'audio']
+    return {'video': v[0] if v else None, 'audio': bool(a), 'dur': float((j.get('format') or {}).get('duration') or 0)}
+
+def black_ratio(path, samples=24):
+    """Share of sampled frames that are (almost) black, from ffmpeg signalstats brightness."""
+    d = _dur(path)
+    if d <= 0: return 1.0
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-vf', 'fps=%.4f,scale=160:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-' % (samples / d), '-an', '-f', 'null', '-'], capture_output=True, text=True, timeout=600)
+    ys = [float(x) for x in re.findall(r'YAVG=([\d.]+)', r.stdout)]
+    if not ys: return 1.0
+    return sum(1 for y in ys if y < 24) / len(ys)
+
+def video_ok(path):
+    p = probe(path); v = p['video']
+    if not v: return False, 'no video stream'
+    if not p['audio']: return False, 'no audio'
+    if v.get('pix_fmt') != 'yuv420p': return False, 'pix_fmt %s (%s) - phones/YouTube show black' % (v.get('pix_fmt'), v.get('profile'))
+    br = black_ratio(path)
+    if br > 0.4: return False, '%d%% of frames are black' % int(br * 100)
+    return True, 'ok (%.0fs, yuv420p, %d%% black)' % (p['dur'], int(br * 100))
+
+def to_420(path):
+    tmp = path + '.420.mp4'
+    subprocess.run(['ffmpeg', '-y', '-i', path, '-vf', 'scale=out_range=tv,format=yuv420p', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-color_range', 'tv',
+                    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-c:a', 'copy', '-movflags', '+faststart', tmp], check=True, capture_output=True)
+    os.replace(tmp, path); return path
+
+def ensure_video(path, imgs, audio, w, h, fps=25, topic='', facts=(), code='te', people=False):
+    """Hard check before upload. Wrong pixel format -> re-encode. Black -> rebuild with fallback visuals:
+    real photos -> generated (never for real people) -> local text/colour cards, with Ken Burns motion."""
+    ok, why = video_ok(path)
+    if ok: say('video check', why); return path
+    say('video check FAILED:', why)
+    if why.startswith('pix_fmt'):
+        to_420(path); ok, why2 = video_ok(path)
+        if ok: say('fixed by re-encode to yuv420p:', why2); return path
+        why = why2
+    good = [f for f in imgs if f and os.path.exists(f) and _img_bright(f) >= 24]
+    words = topic or ' '.join(re.findall(r'[A-Za-z]{4,}', ' '.join(facts))[:4])
+    need = max(4, len(imgs) // 2)
+    if len(good) < need and words: good += real_photos(words, need - len(good), w, h, '/tmp/fbreal')
+    if len(good) < need and not people:
+        for i in range(need - len(good)):
+            try: good.append(image(words or 'beautiful landscape', '/tmp/fbgen%d.jpg' % i, w, h, skip_first=False))
+            except Exception: break
+    k = 0
+    while len(good) < need:
+        good.append(text_card([(list(facts) or [topic or ''])[k % max(1, len(facts))]], '/tmp/fbcard%d.jpg' % k, w, h, code, k)); k += 1
+    kenburns(good, audio, path, w, h, fps)
+    ok, why3 = video_ok(path)
+    if ok: reason('black-fixed', 'video was bad (%s); rebuilt with fallback pictures' % why); return path
+    reason('black', 'video still bad after rebuild (%s) - NOT uploaded' % why3); raise SystemExit(5)
+
+def _img_bright(f):
+    try:
+        from PIL import Image, ImageStat
+        return ImageStat.Stat(Image.open(f).convert('L').resize((64, 64))).mean[0]
+    except Exception: return 0
+
+# ---------------- upload ----------------
+def yt_error(e):
+    try: body = e.read().decode('utf-8', 'replace') if hasattr(e, 'read') else ''
+    except Exception: body = ''
+    return body or str(e)
+
+def upload(fn, *a, **k):
+    """YouTube upload with retry on short outages. Quota / login problems -> clear reason, no pointless retries."""
+    for n in range(4):
+        try: return fn(*a, **k)
+        except SystemExit: raise
+        except Exception as e:
+            body = yt_error(e); low = body.lower()
+            if re.search(r'quotaexceeded|uploadlimitexceeded|dailylimitexceeded|ratelimitexceeded|exceeded your quota', low):
+                reason('quota', 'YouTube daily limit reached (%s). Video saved as run artifact; next try after the limit resets.' % re.findall(r'quotaExceeded|uploadLimitExceeded|dailyLimitExceeded|rateLimitExceeded', body)[:1])
+                raise SystemExit(3)
+            if re.search(r'invalid_grant|unauthorized_client|invalid_client|autherror|401', low):
+                reason('auth', 'YouTube login failed (%s) - make a new YT_REFRESH_TOKEN' % body[:120]); raise SystemExit(4)
+            if n < 3 and (transient(e) or code_of(e) >= 500 or 'backenderror' in low):
+                w = 20 * (3 ** n); say('upload retry in %ds:' % w, body[:150]); time.sleep(w); continue
+            reason('upload', 'YouTube upload error: ' + body[:200]); raise
+
+# ---------------- failure reason from a log ----------------
+def classify(log):
+    m = re.findall(r'^REASON: (\w+) \| (.*)$', log, re.M)
+    if m: return m[-1][0], m[-1][1]
+    tail = log[-6000:]
+    if re.search(r'invalid_grant|YouTube login failed', tail): return 'auth', 'YouTube login failed (invalid_grant): refresh token expired or revoked - make a new YT_REFRESH_TOKEN'
+    if re.search(r'quotaExceeded|uploadLimitExceeded|exceeded your quota', tail): return 'quota', 'YouTube daily upload/API limit reached'
+    if re.search(r'all free providers failed|no AI text|script failed|story failed|images failed', tail):
+        return 'provider', (re.findall(r'(?:RuntimeError|SystemExit): (.*)', tail) or ['free AI services busy'])[-1][:250]
+    if re.search(r'The operation was canceled|cancelled', tail): return 'timeout', 'run cancelled / timed out'
+    ex = re.findall(r'^(?:\S+ )?(\w+(?:Error|Exception)): (.*)$', tail, re.M)
+    if 'Traceback' in tail and ex: return 'code', ('%s: %s' % ex[-1])[:250]
+    return 'unknown', (tail.strip().splitlines() or ['no log'])[-1][:250]
+
+# ---------------- self-test (no network, no upload) ----------------
+def selftest():
+    w, h = 640, 360
+    a = art_card('/tmp/st_a.jpg', w, h); b = art_card('/tmp/st_b.jpg', w, h)
+    subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=4', '-ar', '24000', '/tmp/st_voice.mp3'], check=True, capture_output=True)
+    v = slideshow([a, b], '/tmp/st_voice.mp3', '/tmp/st_slide.mp4', w, h, 25)
+    assert _dur(v) > 3, 'slideshow too short'
+    assert classify('x\nREASON: auth | bad\n')[0] == 'auth'
+    assert classify('Traceback (most recent call last):\nNameError: name x is not defined')[0] == 'code'
+    print('heal selftest ok'); return True
+
+if __name__ == '__main__':
+    import sys
+    if '--selftest' in sys.argv: selftest()

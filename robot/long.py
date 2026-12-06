@@ -2,7 +2,8 @@
 7AM IST + 7PM IST. Topics rotate: truths & facts, politics (world), Indian politics, mysteries, future technology, futuristic AI.
 Script (AI) -> voice (edge-tts, languages rotate) -> ~16 AI pictures -> moving video (ffmpeg) -> thumbnail -> YouTube."""
 import os, re, json, time, random, subprocess, urllib.parse, xml.etree.ElementTree as ET
-from yt import LANGS, LOC, get, llm, voice_mp3, dur, hf_clip, clean, captions, upload as _up
+from yt import LANGS, LOC, get, llm, voice_mp3, dur, hf_clip, clean, captions, talk, day_index, upload as _up
+import heal
 
 TOPICS = [('Truths and Facts', 'surprising true facts and hidden truths most people do not know (science, history, human body, nature)'),
           ('Politics', 'the biggest world politics story this week: what happened, why, and what may happen next'),
@@ -28,7 +29,7 @@ def plan():
     if st:
         code, lang, voice = next((x for x in LANGS if x[0] == st.get('lang', 'te')), LANGS[0])
         return 0, code, lang, voice, (st.get('title') or 'Story')[:60], st
-    day = int((time.time() - 1796495400) // 86400)  # day 0 = 2026-12-06 IST
+    day = day_index()  # day 0 = 2026-12-06 IST (TARGET_DAY when made ahead)
     h = time.gmtime().tm_hour
     slot = int(os.environ['SLOT']) if os.environ.get('SLOT', '').strip() else {1: 0, 13: 1}.get(h, 0)
     k = (day * 2 + slot) % len(TOPICS); name, about = TOPICS[k]
@@ -78,7 +79,7 @@ def story_long(name, st, lang):
 def script(name, subj, lang):
     if isinstance(subj, dict): return story_long(name, subj, lang)
     """Step 1: small JSON (titles, tags, outline). Step 2: each part written separately (long JSON breaks)."""
-    p = ('%s\nPlan a 10 minute YouTube video in %s. Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG curiosity-making English words for the thumbnail, e.g. NOBODY KNOWS THIS",'
+    p = ('%s\nPlan a 10 minute YouTube video in %s.' + talk(lang) + ' Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG curiosity-making English words for the thumbnail, e.g. NOBODY KNOWS THIS",'
          ' "outline": ["8 short English points, one per part of the video, in order"],'
          ' "thumb_prompt": "English image prompt for a viral YouTube thumbnail: one bold subject close-up, shocked or curious expression or striking object, bright saturated colors, high contrast, simple background, no text",'
          ' "titles": {%s}, "description": "3-4 lines in English, first person as the channel creator talking to viewers (e.g. In this video I tell...), natural and different every time, no clickbait, no ALL CAPS", "tags": ["25 high-search YouTube tags that match the topic, mix of English and %s words"], "hashtags": ["8 hashtags without # that exactly match this video topic (no generic ones like viral or trending)"]}' %
@@ -92,9 +93,9 @@ def script(name, subj, lang):
     if not j: raise RuntimeError('script failed')
     secs = []
     for k, pt in enumerate(j['outline'][:8]):
-        q = ('%s\nVideo title: %s. Write part %d of %d: "%s". Write ONLY the spoken narration in %s, about 170 words, natural spoken style like a real person talking to the viewer (not bookish), short sentences, continue naturally from the previous part, '
-             'no headings, no emojis%s. Then on a new line write SCENES: followed by 2 vivid English image prompts separated by | (realistic cinematic photo style, no text).' %
-             (subj, j.get('title_en', name), k + 1, len(j['outline'][:8]), pt, lang, ', start with a strong hook' if k == 0 else (', end with a call to like and subscribe' if k == len(j['outline'][:8]) - 1 else '')))
+        q = ('%s\nVideo title: %s. Write part %d of %d: "%s". Write ONLY the spoken narration in %s, about 170 words, continue naturally from the previous part, '
+             'no headings, no emojis%s.%s Then on a new line write SCENES: followed by 2 vivid English image prompts separated by | (realistic cinematic photo style, no text, NO real identifiable person or face - show places, objects, symbols, crowds from behind).' %
+             (subj, j.get('title_en', name), k + 1, len(j['outline'][:8]), pt, lang, ', start with a strong hook' if k == 0 else (', end with a call to like and subscribe' if k == len(j['outline'][:8]) - 1 else ''), talk(lang)))
         for _ in range(3):
             try:
                 t = llm(q); m = re.split(r'\n\s*\**SCENES\**\s*:', t, 1)
@@ -112,7 +113,7 @@ def image(prompt, f, w=1280, h=720):
             b = get(u, timeout=150, raw=True)
             if len(b) > 5000: open(f + '.raw', 'wb').write(b); return clean(f + '.raw', f, w, h)
         except Exception as e: print('img wait', e)
-        time.sleep(25)
+        if k < 2: time.sleep(46)  # free tier: 1 image every 45 s per IP
     from yt import backup_image
     return backup_image(prompt + ', cinematic, highly detailed', f, w, h)
 
@@ -126,17 +127,17 @@ def build(imgs, audio, clips, out='/tmp/long.mp4'):
     for i, f in enumerate(imgs):
         o = '/tmp/lseg%d.mp4' % i
         if clips.get(i):
-            fc = '[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25,setsar=1,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.2f,setpts=PTS-STARTPTS,format=yuv420p,fade=in:d=0.5[v]' % seg
-            subprocess.run(['ffmpeg', '-y', '-i', clips[i], '-filter_complex', fc, '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
+            fc = '[0:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25,setsar=1,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.2f,setpts=PTS-STARTPTS,fade=in:d=0.5,scale=out_range=tv,format=yuv420p[v]' % seg
+            subprocess.run(['ffmpeg', '-y', '-i', clips[i], '-filter_complex', fc, '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-color_range', 'tv', o], check=True, capture_output=True)
             if os.environ.get('LIPSYNC') and nls < int(os.environ.get('LIPSYNC_MAX', '3')):
                 from yt import lipsync
                 o2 = lipsync(o, audio, i * seg, i); nls += o2 != o; o = o2
         else:
-            fc = '[0:v]scale=3840:2160,zoompan=%s:d=%d:s=1920x1080:fps=25,setsar=1,format=yuv420p,fade=in:d=0.5[v]' % (moves[i % 4], fr)
-            subprocess.run(['ffmpeg', '-y', '-i', f, '-filter_complex', fc, '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
+            fc = '[0:v]scale=3840:2160,zoompan=%s:d=%d:s=1920x1080:fps=25,setsar=1,fade=in:d=0.5,scale=out_range=tv,format=yuv420p[v]' % (moves[i % 4], fr)
+            subprocess.run(['ffmpeg', '-y', '-i', f, '-filter_complex', fc, '-map', '[v]', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-color_range', 'tv', o], check=True, capture_output=True)
         lst.write("file '%s'\n" % o)
     lst.close()
-    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/list.txt', '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-shortest', out], check=True, capture_output=True)
+    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/list.txt', '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', out], check=True, capture_output=True)
     return out
 
 def thumbnail(j, name, fallback, code='te', imgs=None, badge='NEW'):
@@ -164,8 +165,8 @@ def thumbnail(j, name, fallback, code='te', imgs=None, badge='NEW'):
 def set_thumb(vid, path):
     form = urllib.parse.urlencode({'client_id': os.environ['YT_CLIENT_ID'].strip(), 'client_secret': os.environ['YT_CLIENT_SECRET'].strip(),
                                    'refresh_token': os.environ['YT_REFRESH_TOKEN'].strip(), 'grant_type': 'refresh_token'}).encode()
-    at = json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
     try:
+        at = json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
         get('https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=' + vid, open(path, 'rb').read(), {'Authorization': 'Bearer ' + at, 'Content-Type': 'image/jpeg'})
         print('thumbnail set')
     except Exception as e: print('thumbnail not set (channel needs phone verification for custom thumbnails):', getattr(e, 'read', lambda: b'')()[:200] or e)
@@ -186,12 +187,13 @@ if __name__ == '__main__':
     for i in range(6 if os.environ.get('STORY_ANIM') else 0):  # facts/news videos: picture motion only, free GPU saved for stories
         try: clips[i] = hf_clip(imgs[i], prompts[i] + ', slow cinematic camera motion, natural movement', 100 + i); print('animated', i)
         except Exception as e: print('animation skipped', e); break
-    path = build(imgs, audio, clips); print('video', dur(path), 's', len(imgs), 'scenes', len(clips), 'animated')
+    path = heal.video(lambda: build(imgs, audio, clips), imgs, audio, '/tmp/long.mp4', 1920, 1080, 25); print('video', dur(path), 's', len(imgs), 'scenes', len(clips), 'animated')
+    path = heal.ensure_video(path, imgs, audio, 1920, 1080, 25, name, [s['text'][:60] for s in j['sections']][:6], code)  # never upload a black video
     th = thumbnail(j, name, imgs[0], code, imgs[1:], 'MY STORY' if os.environ.get('STORY_ID') else 'NEW')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     j['titles'] = {c: re.sub(r'\s*#Shorts', '', t) for c, t in (j.get('titles') or {}).items()}
     if 'en' not in j['titles'] and j.get('title_en'): j['titles']['en'] = j['title_en']
     os.environ['LONG'] = '1'
-    vid = _up(path, j, code, name); print('uploaded: https://youtu.be/' + vid)
+    vid = heal.upload(_up, path, j, code, name); print('uploaded: https://youtu.be/' + vid)
     set_thumb(vid, th)
     captions(vid, text, dur(audio), lang, [(c, n) for c, n in LOC if c != code][:5])  # 5 languages: daily caption quota (10k units, 400 each) shared by 9 videos

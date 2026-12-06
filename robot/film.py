@@ -2,7 +2,8 @@
 8:00 PM IST short film (genre rotates every day), 8:30 PM IST next episode of the running series.
 Story (AI) -> narrator + character voices -> AI pictures in one animated style -> moving video -> thumbnail -> YouTube + subtitles."""
 import os, re, json, time
-from yt import LANGS, LOC, llm, voice_mp3, dur, hf_clip, captions, MALE, upload as _up
+from yt import LANGS, LOC, llm, voice_mp3, dur, hf_clip, captions, MALE, talk, day_index, upload as _up
+import heal
 from long import image, build, thumbnail, set_thumb
 
 GENRES = ['Motivational', 'Comedy', 'Suspense Thriller', 'Horror', 'Murder Mystery', 'Romance', 'Strong Girl Hero (female lead)', 'Family Emotional',
@@ -10,9 +11,10 @@ GENRES = ['Motivational', 'Comedy', 'Suspense Thriller', 'Horror', 'Murder Myste
 STYLE = 'Pixar-like 3D animated movie still, expressive characters, cinematic lighting, rich colors'
 RULES = ('Original story, no real celebrities, no existing movie or book characters. YouTube-safe: no gore, no sexual content, no hate. '
          'Narrator tells the story; characters speak short lines in double quotes. Natural everyday spoken style, short sentences.')
+RULES_TALK = lambda lang: RULES + talk(lang)
 
 def plan():
-    day = int((time.time() - 1796495400) // 86400)  # day 0 = 2026-12-06 IST
+    day = day_index()  # day 0 = 2026-12-06 IST (TARGET_DAY when made ahead)
     kind = os.environ.get('FILM', 'film')
     vl = (os.environ.get('VOICE_LANG') or 'te').strip()
     code, lang, voice = next(x for x in LANGS if x[0] == vl)
@@ -33,7 +35,7 @@ def story(kind, day, lang, series):
          ' "characters": "names + one-line look of each main character (keep the same every episode)", "thumb_text": "2-4 BIG English words", '
          '"thumb_prompt": "English prompt: dramatic close-up of the main character, %s, bright colors, no text", "outline": ["7 short English scene points in order"],'
          ' "titles": {%s}, "description": "3-4 lines in English, first person as the channel creator talking to viewers (e.g. In this video I tell...), natural and different every time, no clickbait, no ALL CAPS", "tags": ["25 YouTube tags that match the topic, English and %s"], "hashtags": ["8 hashtags without # that exactly match this video topic (no generic ones like viral or trending)"], "recap": "3-sentence English summary of everything that happened so far, for the next episode"}'
-         % (head, RULES, lang, STYLE, ', '.join('"%s": "catchy title in %s"' % (c, l) for c, l in LOC), lang))
+         % (head, RULES_TALK(lang), lang, STYLE, ', '.join('"%s": "catchy title in %s"' % (c, l) for c, l in LOC), lang))
     j = None
     for _ in range(4):
         try:
@@ -45,7 +47,7 @@ def story(kind, day, lang, series):
     for k, pt in enumerate(out):
         q = ('%s\n%s\nTitle: %s. Characters: %s. Write scene %d of %d: "%s". ONLY the spoken story in %s, about 150 words, narrator plus short character lines in double quotes, continue naturally%s. '
              'Then on a new line write SCENES: and 2 English image prompts separated by | (same characters, same look, %s, no text).' %
-             (head, RULES, j.get('title_en'), j.get('characters', ''), k + 1, len(out), pt, lang,
+             (head, RULES_TALK(lang), j.get('title_en'), j.get('characters', ''), k + 1, len(out), pt, lang,
               ', start with a gripping hook' if k == 0 else (', end with a strong ending line and ask viewers to like, subscribe and comment' if k == len(out) - 1 else ''), STYLE))
         for _ in range(3):
             try:
@@ -77,12 +79,13 @@ if __name__ == '__main__':
     for i in range(min(len(imgs), 8)):  # really animated scenes while free GPU lasts, else smooth camera motion
         try: clips[i] = hf_clip(imgs[i], prompts[i] + ', characters moving as the scene needs: walking, running, dancing, fighting, talking with lip movement, animated film', 200 + i); print('animated', i)
         except Exception as e: print('animation skipped', e); break
-    path = build(imgs, audio, clips, '/tmp/film.mp4'); print('video', dur(path), 's', len(clips), 'animated')
+    path = heal.video(lambda: build(imgs, audio, clips, '/tmp/film.mp4'), imgs, audio, '/tmp/film.mp4', 1920, 1080, 25); print('video', dur(path), 's', len(clips), 'animated')
+    path = heal.ensure_video(path, imgs, audio, 1920, 1080, 25, j.get('genre', ''), [j.get('title_en', '')], code)  # never upload a black video
     th = thumbnail(j, j.get('genre', 'Short Film'), imgs[0], code, imgs[1:], ('EP %d' % ep) if kind == 'series' else 'SHORT FILM')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     if 'en' not in j['titles']: j['titles']['en'] = j['title_en']
     os.environ['LONG'] = '1'
-    vid = _up(path, j, code, 'Animated ' + ('Series' if kind == 'series' else 'Short Film')); print('uploaded: https://youtu.be/' + vid)
+    vid = heal.upload(_up, path, j, code, 'Animated ' + ('Series' if kind == 'series' else 'Short Film')); print('uploaded: https://youtu.be/' + vid)
     set_thumb(vid, th)
     captions(vid, text, dur(audio), lang, [(c, n) for c, n in LOC if c != code][:4])
     if kind == 'series':

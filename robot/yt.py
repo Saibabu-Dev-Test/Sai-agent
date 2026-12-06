@@ -3,6 +3,7 @@
 Each Short: AI script -> AI voice (edge-tts, Indian languages rotate) -> AI images -> animated video (ffmpeg) -> YouTube.
 Secrets: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN (required); GROQ_KEY, HF_TOKEN (optional)."""
 import os, re, json, time, random, subprocess, asyncio, urllib.parse, urllib.request, xml.etree.ElementTree as ET
+import heal  # self-healing: retries + free provider fallbacks + video health check
 
 LANGS = [('te', 'Telugu', 'te-IN-ShrutiNeural'), ('hi', 'Hindi', 'hi-IN-SwaraNeural'), ('en', 'English', 'en-IN-NeerjaNeural'),
          ('ta', 'Tamil', 'ta-IN-PallaviNeural'), ('kn', 'Kannada', 'kn-IN-SapnaNeural'), ('ml', 'Malayalam', 'ml-IN-SobhanaNeural'),
@@ -15,13 +16,99 @@ def get(url, data=None, headers=None, timeout=60, raw=False):
     with urllib.request.urlopen(req, timeout=timeout) as r:
         b = r.read(); return b if raw else b.decode('utf-8', 'replace')
 
+def day_index():
+    """Day number of the video being made (day 0 = 2026-12-06 IST). Uses TARGET_DAY when the robot works ahead."""
+    td = os.environ.get('TARGET_DAY', '').strip()
+    if re.match(r'\d{4}-\d{2}-\d{2}$', td): return int((time.mktime(time.strptime(td, '%Y-%m-%d')) - time.mktime(time.strptime('2026-12-06', '%Y-%m-%d'))) // 86400 + 0.5)
+    return int((time.time() - 1796495400) // 86400)
+
+def talk(lang, devotional=False):
+    """How the narration must sound: a real YouTuber talking to friends, not a book."""
+    if devotional:
+        return (' Narration style: a warm, friendly storyteller talking to the viewer like family - simple spoken %s (not bookish), short sentences, a question to the viewer now and then, light casual words like "chuddam", "asalu em jarigindante", "aa scene enti ante"; '
+                'respectful to gods and saints (no "mama"/"ra" for them), clean language.' % lang)
+    tel = lang == 'Telugu'
+    return (' Narration style: like a popular %s YouTuber talking to friends - casual spoken %s with natural slang%s, short punchy sentences, ask the viewer questions, light fillers (not in every line). '
+            'NOT formal or bookish. Keep it clean: no abuse, no vulgar words, no insults. Facts must stay accurate.%s' %
+            (lang, 'Telugu / Tenglish' if tel else lang, ' (e.g. "ra", "mama", "chuddam ra", "asalu em jarigindante", "scene enti ante", "full mass")' if tel else ' of everyday speech',
+             ' Write the narration in Telugu script (English words people really use can stay in English letters).' if tel else ''))
+
 def trends(geo):
+    return [t['title'] for t in trend_items(geo)]
+
+def _tx(el, tag):
+    for c in el.iter():
+        if c.tag.split('}')[-1] == tag and (c.text or '').strip(): return c.text.strip()
+    return ''
+
+def trend_items(geo):
+    """Google Trends daily RSS: title, traffic, and the news items Google attaches (title, url, source, picture)."""
     try:
-        root = ET.fromstring(get('https://trends.google.com/trending/rss?geo=' + geo))
-        return [i.findtext('title') for i in root.iter('item') if i.findtext('title')]
+        root = ET.fromstring(heal.retry(lambda: get('https://trends.google.com/trending/rss?geo=' + geo), 3, what='trends ' + geo))
     except Exception as e: print('trends fail', geo, e); return []
+    out = []
+    for it in root.iter('item'):
+        t = it.findtext('title')
+        if not t: continue
+        news = []
+        for n in it:
+            if n.tag.split('}')[-1] == 'news_item':
+                news.append({'title': _tx(n, 'news_item_title'), 'url': _tx(n, 'news_item_url'), 'source': _tx(n, 'news_item_source'), 'picture': _tx(n, 'news_item_picture')})
+        out.append({'title': t, 'traffic': _tx(it, 'approx_traffic'), 'picture': _tx(it, 'picture'), 'picture_source': _tx(it, 'picture_source'), 'news': news})
+    return out
+
+def yt_popular(region='IN', n=5):
+    """YouTube most popular videos right now (videos.list chart=mostPopular, 1 quota unit)."""
+    try:
+        at = token()
+        j = json.loads(get('https://www.googleapis.com/youtube/v3/videos?part=snippet&chart=mostPopular&maxResults=%d&regionCode=%s' % (n, region), headers={'Authorization': 'Bearer ' + at}))
+        return [{'title': x['snippet']['title'], 'channel': x['snippet']['channelTitle'], 'desc': x['snippet'].get('description', '')[:300]} for x in j.get('items', [])]
+    except SystemExit: return []
+    except Exception as e: print('youtube popular fail', e); return []
+
+def news_facts(q, n=8):
+    """Google News RSS (India edition): live headlines + short summaries + source, for facts only."""
+    ed = 'hl=hi&gl=IN&ceid=IN:hi' if re.search('[\u0900-\u097f]', q) else ('hl=te&gl=IN&ceid=IN:te' if re.search('[\u0c00-\u0c7f]', q) else 'hl=en-IN&gl=IN&ceid=IN:en')
+    try:
+        root = ET.fromstring(heal.retry(lambda: get('https://news.google.com/rss/search?' + ed + '&q=' + urllib.parse.quote(q + ' when:2d')), 3, what='news'))
+    except Exception as e: print('news fail', e); return []
+    out = []
+    for i in list(root.iter('item'))[:n]:
+        d = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', i.findtext('description') or '')).strip()
+        out.append({'title': i.findtext('title') or '', 'desc': d[:300], 'source': i.findtext('source') or '', 'date': i.findtext('pubDate') or ''})
+    return out
+
+def trend_topic(slot):
+    """Real top trending topic right now. 12PM = India Google Trends, 3PM = world (US) Trends, 6PM = YouTube India most popular."""
+    used = set()
+    try: used = {v.get('topic', '').lower() for v in json.load(open('videos.json')) if v.get('day') == os.environ.get('TARGET_DAY')}
+    except Exception: pass
+    pick = None
+    if slot == 3:
+        for v in yt_popular('IN'):
+            q = re.sub(r'[|#].*', '', v['title']).strip()[:80]
+            if q.lower() not in used: pick = {'title': q, 'news': [], 'yt': v, 'region': 'IN'}; break
+    if not pick:
+        for geo in (['US', 'GB', 'IN'] if slot == 2 else ['IN', 'US']):
+            items = [x for x in trend_items(geo) if x['title'].lower() not in used]
+            if items: pick = dict(items[0], region=geo); break
+    if not pick: return None
+    facts = [n['title'] + ' (' + n['source'] + ')' for n in pick.get('news', []) if n.get('title')]
+    nf = news_facts(pick['title'])
+    facts += ['%s - %s (%s, %s)' % (x['title'], x['desc'], x['source'], x['date'][:16]) for x in nf]
+    if pick.get('yt'): facts.append('YouTube trending video: "%s" by %s. %s' % (pick['yt']['title'], pick['yt']['channel'], pick['yt']['desc']))
+    w = heal.wiki_topic(pick['title'])
+    if w and w.get('extract') and set(re.findall(r'\w{3,}', w['title'].lower())) & set(re.findall(r'\w{3,}', (pick['title'] + ' ' + ' '.join(facts)).lower())):
+        facts.append('Background (Wikipedia, %s): %s' % (w['title'], w['extract'][:700]))
+    else: w = None
+    pick.update(facts=facts[:14], wiki=w, person=bool(w is None or w.get('person')))  # unknown = treat as a real person (no AI pictures)
+    print('trending topic:', pick['title'], '| region', pick['region'], '| person' if pick['person'] else '', '|', len(facts), 'live facts')
+    return pick
 
 def llm(prompt):
+    return heal.text(prompt)  # Groq -> Gemini -> OpenRouter :free -> HF -> Pollinations, with retries
+
+def llm_old(prompt):
     key = os.environ.get('GROQ_KEY', '').strip()
     if key:
         try:
@@ -51,7 +138,7 @@ def plan():
     if st:
         code, lang, voice = next((x for x in LANGS if x[0] == st.get('lang', 'te')), LANGS[0])
         return 0, code, lang, voice, st, (re.sub(r'[^\w ]', '', st.get('title', '')).strip() or 'Story')[:40]
-    t = time.gmtime(); day = int((time.time() - 1796495400) // 86400)  # day 0 = 2026-12-06 IST
+    t = time.gmtime(); day = day_index()  # day 0 = 2026-12-06 IST
     slot = int(os.environ['SLOT']) if os.environ.get('SLOT', '').strip() else {3: 0, 6: 1, 9: 2, 12: 3, 15: 4}.get(t.tm_hour, 0)
     code, lang, voice = LANGS[(day + slot) % len(LANGS)]
     vl = (os.environ.get('VOICE_LANG') or 'te').strip()  # Telugu voice by default; other languages get subtitles
@@ -66,19 +153,35 @@ def plan():
     elif slot == 5:
         subj = 'Bhagavad Gita daily series, shloka %d: Krishna speaking to Arjuna on the chariot, explain one shloka in order (chapter and verse), its meaning and how to use it in life today.' % (day + 1)
         tag = 'BhagavadGita'
-    elif slot == 1:
-        top = trends('IN'); topic = top[0] if top else 'India news today'
-        subj = 'Top trending topic in India today: "%s". Explain simply what it is and why it is trending.' % topic; tag = 'India trending'
-    else:
-        top = trends('US' if slot == 2 else 'GB') or trends('IN'); topic = top[0] if top else 'world news today'
-        subj = 'Top trending topic in the world today: "%s". Explain simply what it is and why people are talking about it.' % topic; tag = 'world trending'
+    else:  # real trending topic from live sources (Google Trends, YouTube most popular, Google News)
+        tp = trend_topic(slot)
+        tag = 'India trending' if slot != 2 else 'world trending'
+        if tp: subj = {'trend': tp}
+        else: subj = 'Top news in India today. Say clearly that this is a quick general update; do not invent specific claims about real people.'
     return slot, code, lang, voice, subj, tag
 
+def trend_script(tp, lang):
+    """Script ONLY from live facts. No invented claims about real people."""
+    facts = '\n'.join('- ' + f for f in tp['facts']) or '- (no details found)'
+    p = ('TRENDING NOW: "%s" (%s). LIVE FACTS from Google Trends / Google News / YouTube / Wikipedia:\n%s\n'
+         'Write a YouTube Short in %s about why this is trending. Use ONLY the facts above: no new numbers, quotes, accusations, dates or claims; if something is unclear say "reports prakaram" / "inka clarity ledu". '
+         'Do not judge or insult anyone.%s Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words", "cards": ["4 very short on-screen fact lines in %s taken from the facts, max 8 words each"],'
+         ' "scenes": ["4 English image prompts showing ONLY places, objects, crowds from behind, stadiums, symbols - NO real person, NO faces"], "hook": "2-4 BIG English words", "titles": {%s},'
+         ' "description": "3-4 lines in English, first person as the channel creator, mention it is based on news reports", "tags": ["20 YouTube tags for this topic"], "hashtags": ["8 hashtags without # for this topic"], "sources": ["news sources used"]}' %
+         (tp['title'], tp.get('traffic') or 'top trend', facts, lang, talk(lang), lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC)))
+    for _ in range(3):
+        try:
+            j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
+            if j.get('narration'): j.setdefault('scenes', []); j['trend'] = tp; return j
+        except Exception as e: print('trend script retry', e)
+    raise RuntimeError('script failed')
+
 def script(subj, lang):
+    if isinstance(subj, dict) and subj.get('trend'): return trend_script(subj['trend'], lang)
     if isinstance(subj, dict): return story_short(subj, lang)
     era = ('Visuals MUST look like ancient India of that epic era: authentic traditional clothing (dhoti, angavastram, silk saree, uttariya), gold temple jewellery, crowns (kireetam), bows and arrows, chariots, palaces and ashrams of carved stone and wood, forests, rivers; NO modern clothes, buildings, vehicles, guns or gadgets. Each image prompt must say this explicitly. '
            if re.search(r'Ramayan|Mahabhar|Gita', subj) else 'Images must show the topic realistically in its real setting. ')
-    p = (era + '%s\nWrite a YouTube Short in %s. Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, natural everyday spoken style like a real person telling a friend, short sentences, for stories include 1-2 short character lines in double quotes, no emojis",'
+    p = (era + '%s\nWrite a YouTube Short in %s.' + talk(lang, bool(re.search(r'Ramayan|Mahabhar|Gita', subj))) + ' Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, for stories include 1-2 short character lines in double quotes, no emojis",'
          ' "scenes": ["4 vivid English image prompts, cinematic 3D animated movie style (like a high quality animated film), each one moment of the story with a clear action to animate, no text, no real people faces"],'
          ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "hook": "2-4 BIG English words that make people stop scrolling, e.g. RAMA vs RAVANA", "titles": {%s}, "description": "3-4 lines in English, first person as the channel creator talking to viewers (e.g. In this video I tell...), natural and different every time, no clickbait, no ALL CAPS", "tags": ["25 high-search YouTube tags that match the topic for this topic, mix of English and %s words"], "hashtags": ["8 hashtags without # that exactly match this video topic (no generic ones like viral or trending)"]}' %
          (subj, lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC), lang))
@@ -96,11 +199,7 @@ def voice_mp3(text, voice, out='/tmp/voice.mp3'):
     try: return human_voice(text, voice, out)
     except Exception as e:
         print('human voice failed, simple voice used:', e)
-        try:
-            import edge_tts; asyncio.run(edge_tts.Communicate(text, voice, rate='-3%').save(out)); return out
-        except Exception as e2:
-            print('edge voice down, Google free voice used:', e2)
-            from gtts import gTTS; gTTS(text, lang=voice[:2]).save(out); return out
+        return heal.tts(text, voice, out)  # edge-tts (retries) -> gTTS -> espeak-ng
 
 def human_voice(text, voice, out):
     """Human-like voice: sentence by sentence with natural pace and pitch changes, real pauses,
@@ -113,23 +212,29 @@ def human_voice(text, voice, out):
         q = x.strip()[0] in '"\u201c\u201d'
         for sent in [y for y in re.split(r'(?<=[.!?\u0964,])\s+', x.strip(' "\u201c\u201d')) if y.strip()]:
             parts.append((sent, other if q else voice))
-    files = []
+    files = []; base = random.randint(-4, 2); edge_bad = 0
     for i, (sent, v) in enumerate(parts):
         f = '/tmp/vp%d.mp3' % i
-        rate = '%+d%%' % random.randint(-8, 0); pitch = '%+dHz' % random.randint(-3, 3)
-        for _ in range(3):
+        if os.path.exists(f): os.remove(f)
+        q = sent.rstrip()[-1:] == '?'
+        # a person talking: pace moves a little around one base speed, questions lift the pitch, short lines a bit quicker
+        rate = '%+d%%' % (base + random.randint(-3, 3) + (3 if len(sent) < 40 else 0)); pitch = '%+dHz' % ((4 if q else 0) + random.randint(-2, 2))
+        for k in range(3 if edge_bad < 4 else 1):
             try: asyncio.run(edge_tts.Communicate(sent, v, rate=rate, pitch=pitch).save(f)); break
-            except Exception as e: print('tts retry', e); time.sleep(3)
-        if not os.path.exists(f): continue
+            except Exception as e: print('tts retry', e); time.sleep(2 + 3 * k)
+        if not os.path.exists(f) or os.path.getsize(f) < 500:
+            edge_bad += 1
+            try: heal.tts(sent, v, f)  # never drop a sentence: edge again -> gTTS -> espeak
+            except Exception as e: print('sentence voice lost', e); continue
         files.append(f)
-        gap = 0.55 if sent.rstrip()[-1:] in '.!?\u0964' else 0.22
+        gap = (0.6 if q else 0.45) if sent.rstrip()[-1:] in '.!?\u0964' else 0.18
         g = '/tmp/vg%d.mp3' % i
         subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', '%.2f' % (gap + random.uniform(0, 0.15)), '-q:a', '4', g], capture_output=True)
         files.append(g)
     if not files: raise RuntimeError('no tts')
     open('/tmp/vlist.txt', 'w').write(''.join("file '%s'\n" % f for f in files if os.path.exists(f)))
     subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/vlist.txt', '-af',
-                    'highpass=f=70,equalizer=f=180:t=q:w=1:g=2,equalizer=f=3500:t=q:w=1:g=1.5,aecho=0.8:0.6:18:0.08,acompressor=threshold=-18dB:ratio=2.5,loudnorm=I=-15',
+                    'highpass=f=70,equalizer=f=180:t=q:w=1:g=2,equalizer=f=3500:t=q:w=1:g=1.5,aecho=0.8:0.5:12:0.04,acompressor=threshold=-18dB:ratio=2.5,loudnorm=I=-15',
                     '-ar', '44100', '-b:a', '160k', out], check=True, capture_output=True)
     return out
 
@@ -139,7 +244,10 @@ def clean(src, dst, w, h):
     return dst
 
 def backup_image(prompt, f, w, h):
-    """When the free picture service is out of limit: 1) Hugging Face free FLUX, 2) own-made art card. Never stops the video."""
+    """When the free picture service is out of limit: Pollinations turbo -> HF FLUX Space -> AI Horde -> Wikimedia photo -> own art card."""
+    return heal.image(prompt, f, w, h)
+
+def backup_image_old(prompt, f, w, h):
     tok = re.sub(r'[^\x21-\x7e]', '', os.environ.get('HF_TOKEN', ''))
     if tok:
         for m in ('black-forest-labs/FLUX.1-schnell', 'stabilityai/stable-diffusion-xl-base-1.0'):
@@ -163,7 +271,7 @@ def image(prompt, i):
             b = get(u, timeout=150, raw=True)
             if len(b) > 5000: f = '/tmp/img%d.jpg' % i; open(f + '.raw', 'wb').write(b); return clean(f + '.raw', f, 720, 1280)
         except Exception as e: print('img wait', e)
-        time.sleep(25)  # free tier: one image at a time
+        if k < 2: time.sleep(46)  # free tier: 1 image every 45 s per IP
     return backup_image(prompt + ', cinematic, vibrant, highly detailed', '/tmp/img%d.jpg' % i, 720, 1280)
 
 def hf_clip(img, motion, i):
@@ -248,7 +356,8 @@ def animate(imgs, audio, clips=None, out='/tmp/short.mp4'):
     for i in range(1, n):
         fc += '[%s][s%d]xfade=transition=%s:duration=%s:offset=%.2f[x%d];' % (last, i, ['fade', 'slideleft', 'circleopen', 'smoothup'][i % 4], fade, i * (seg - fade), i); last = 'x%d' % i
     if hook: fc += '[%s][%d:v]overlay=0:0:enable=\'lt(t,2.5)\'[hk];' % (last, n + 1); last = 'hk'
-    args += ['-filter_complex', fc.rstrip(';'), '-map', '[%s]' % last, '-map', '%d:a' % n, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-shortest', out]
+    fc += '[%s]scale=out_range=tv,format=yuv420p[fin];' % last; last = 'fin'  # BLACK SCREEN FIX: without this the Short came out as H.264 4:4:4 (yuvj444p) = black on phones
+    args += ['-filter_complex', fc.rstrip(';'), '-map', '[%s]' % last, '-map', '%d:a' % n, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-color_range', 'tv', '-c:a', 'aac', '-shortest', '-movflags', '+faststart', out]
     subprocess.run(args, check=True, capture_output=True)
     return out
 
@@ -257,7 +366,7 @@ def publish_status():
     st = {'privacyStatus': os.environ.get('YT_PRIVACY', 'public'), 'selfDeclaredMadeForKids': False, 'containsSyntheticMedia': True}
     pa = os.environ.get('PUBLISH_AT', '')
     try:
-        if pa and time.mktime(time.strptime(pa, '%Y-%m-%dT%H:%M:%SZ')) - time.timezone > time.time() + 120:
+        if pa and time.mktime(time.strptime(pa, '%Y-%m-%dT%H:%M:%SZ')) - time.timezone > time.time() + 900:  # YouTube needs publishAt clearly in the future
             st.update(privacyStatus='private', publishAt=pa); print('scheduled public at', pa, 'UTC')
     except Exception as e: print('publishAt skip', e)
     return st
@@ -268,7 +377,7 @@ def upload(path, j, code, tag):
     at = token()
     tt = j.get('titles') or {}
     sx = '' if os.environ.get('LONG') else ' #Shorts'
-    ep = ' | Ep %d' % (int((time.time() - 1796495400) // 86400) + 1) if tag in ('Ramayanam', 'Mahabharatam', 'BhagavadGita') else ''  # daily episode: 2026-12-06 = Ep 1
+    ep = ' | Ep %d' % (day_index() + 1) if tag in ('Ramayanam', 'Mahabharatam', 'BhagavadGita') else ''  # daily episode: 2026-12-06 = Ep 1
     def T(c): return ((re.sub(r'\s*\|?\s*(Ep|Episode)\s*\d+', '', tt.get(c) or tt.get('en') or tag).strip()[:80] + ep + sx))[:100]
     # Hashtags: up to 10 that match the topic, no generic spam tags (YouTube ignores ALL hashtags if a video has more than 60; first 3 show above the title)
     lang = {'te': 'telugu', 'hi': 'hindi', 'ta': 'tamil', 'kn': 'kannada', 'ml': 'malayalam', 'en': 'english'}.get(code, 'telugu')
@@ -277,7 +386,9 @@ def upload(path, j, code, tag):
     hs, seen = [], set()
     for h in [re.sub(r'\W', '', x) for x in (j.get('hashtags') or []) + tag.split() + base]:
         if h and h.lower() not in seen and len(hs) < 10: seen.add(h.lower()); hs.append(h)
-    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + 'Story, voice and pictures are my own, made with AI tools.\n\n' + ' '.join('#' + h for h in hs)
+    cr = j.get('credits') or []
+    own = ('Based on live news reports (%s). Voice made with AI tools; photos of real people are real photos (credits below), never AI-made.' % ', '.join((j.get('sources') or [])[:4] or ['Google News'])) if j.get('trend') else 'Story, voice and pictures are my own, made with AI tools.'
+    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + own + ('\n\nPhoto credits:\n' + '\n'.join('- ' + c for c in cr[:8]) if cr else '') + '\n\n' + ' '.join('#' + h for h in hs)
     tags, n = [], 0  # tags box: max 500 characters
     for t in (j.get('tags') or []) + tag.split() + hs:
         t = str(t).strip().lstrip('#')
@@ -295,7 +406,7 @@ def upload(path, j, code, tag):
     try:  # full script, so the app can open it when the video is tapped
         txt = j.get('narration') or '\n\n'.join(x.get('text', '') for x in j.get('sections') or [])
         json.dump({'vid': vid_id, 'url': 'https://youtu.be/' + vid_id, 'title': T(code), 'lang': code, 'tag': tag, 'script': txt,
-                   'story': os.environ.get('STORY_ID', ''), 'time': time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 19800))},
+                   'story': os.environ.get('STORY_ID', ''), 'topic': (j.get('trend') or {}).get('title', ''), 'credits': j.get('credits') or [], 'time': time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 19800))},
                   open('/tmp/script.json', 'w'), ensure_ascii=False)
     except Exception as e: print('script save skipped', e)
     return vid_id
@@ -325,9 +436,12 @@ def story_short(st, lang):
 def token():
     form = urllib.parse.urlencode({'client_id': os.environ['YT_CLIENT_ID'].strip(), 'client_secret': os.environ['YT_CLIENT_SECRET'].strip(),
                                    'refresh_token': os.environ['YT_REFRESH_TOKEN'].strip(), 'grant_type': 'refresh_token'}).encode()
-    try: return json.loads(get('https://oauth2.googleapis.com/token', form))['access_token']
+    try: return heal.retry(lambda: json.loads(get('https://oauth2.googleapis.com/token', form))['access_token'], 3, what='youtube login')
     except urllib.error.HTTPError as e:
-        err = json.loads(e.read() or b'{}'); raise SystemExit('YouTube login failed: %s %s' % (err.get('error'), err.get('error_description', '')))
+        try: err = json.loads(e.read() or b'{}')
+        except Exception: err = {}
+        heal.reason('auth', 'YouTube login failed: %s %s - refresh token expired or revoked: make a new YT_REFRESH_TOKEN (and publish the Google OAuth app so tokens stop expiring every 7 days)' % (err.get('error'), err.get('error_description', '')))
+        raise SystemExit('YouTube login failed: %s %s' % (err.get('error'), err.get('error_description', '')))
 
 def srt_time(t): return '%02d:%02d:%02d,%03d' % (t // 3600, t % 3600 // 60, int(t % 60), int(t * 1000) % 1000)
 
@@ -368,19 +482,31 @@ if __name__ == '__main__':
     print('slot', slot, lang, '|', subj)
     j = script(subj, lang); print('narration:', j['narration'][:200])
     audio = voice_mp3(j['narration'], voice)
-    imgs = [f for f in (image(s, i) for i, s in enumerate(j['scenes'][:4])) if f]
+    tp = j.get('trend'); heal.CREDITS.clear()
+    if tp:  # real people = their ORIGINAL photos only (Wikimedia, credited); AI pictures only for non-person scenes
+        w = tp.get('wiki') or {}
+        imgs = heal.real_photos(w.get('title') or tp['title'], 3, 720, 1280, '/tmp/real', w.get('image'),
+                                [(n.get('picture'), n.get('source')) for n in tp.get('news', []) if n.get('picture')] + ([(tp.get('picture'), tp.get('picture_source'))] if tp.get('picture') else []))
+        if not tp.get('person'):
+            for i, s in enumerate(j.get('scenes', [])[:4 - len(imgs)]): imgs.append(image(s + ', no people, no faces', 10 + i))
+        cards = j.get('cards') or [tp['title']]
+        for k in range(max(0, 4 - len(imgs))): imgs.append(heal.text_card([cards[k % len(cards)]], '/tmp/card%d.jpg' % k, 720, 1280, code, k))
+        j['credits'] = list(heal.CREDITS)
+    else:
+        imgs = [f for f in (image(s, i) for i, s in enumerate(j['scenes'][:4])) if f]
     if not imgs: raise SystemExit('images failed - next run retries')
     mot = j.get('motions') or []; clips = {}
     ANIM = slot in (0, 4, 5)
     if ANIM: os.environ['LIPSYNC'] = '1'  # full animation only for Ramayanam, Mahabharatam, Gita (free GPU is limited); news/facts = picture motion
-    for i, f in enumerate(imgs if ANIM else []):  # real animation while free GPU quota lasts
+    for i, f in enumerate(imgs if ANIM and not tp else []):  # real animation while free GPU quota lasts
         try: clips[i] = hf_clip(f, (mot[i] if i < len(mot) else j['scenes'][i]) + ', characters move naturally: walking, talking with lip movement, gestures, as the scene needs', i); print('animated scene', i)
         except Exception as e: print('animation skipped', i, e); break
     try:  # big hook text on the first 2.5 seconds (Shorts feed shows the first frame)
         from thumb import make_hook_png
         os.environ['HOOK_PNG'] = make_hook_png(j.get('hook') or str(tag), re.sub(r'\s*#\w+', '', (j.get('titles') or {}).get(code, '')), code)
     except Exception as e: print('hook text skipped', e)
-    path = animate(imgs, audio, clips); print('video', dur(path), 's,', len(clips), 'animated scenes')
+    path = heal.video(lambda: animate(imgs, audio, clips), imgs, audio, '/tmp/short.mp4', 1080, 1920, 30); print('video', dur(path), 's,', len(clips), 'animated scenes')
+    path = heal.ensure_video(path, imgs, audio, 1080, 1920, 30, (tp or {}).get('title', ''), j.get('cards') or [], code, bool(tp and tp.get('person')))  # never upload a black video
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
-    vid = upload(path, j, code, tag); print('uploaded: https://youtube.com/shorts/' + vid)
+    vid = heal.upload(upload, path, j, code, tag); print('uploaded: https://youtube.com/shorts/' + vid)
     captions(vid, j['narration'], dur(audio), lang, [('en', 'English')] if code != 'en' else [('hi', 'Hindi')])  # 1 extra language per Short (free API daily limit)

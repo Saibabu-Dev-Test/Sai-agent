@@ -5,14 +5,29 @@ day, key, ok = sys.argv[1], sys.argv[2], sys.argv[3] == 'success'
 REPO = 'https://x-access-token:%s@github.com/%s.git' % (os.environ['GH_TOKEN'], os.environ['GITHUB_REPOSITORY'])
 G = ['git', '-c', 'user.name=Sai Agent', '-c', 'user.email=sai-agent@users.noreply.github.com']
 log = open('/tmp/out.log', errors='ignore').read() if os.path.exists('/tmp/out.log') else ''
+doc = json.load(open('/tmp/doctor.json')) if os.path.exists('/tmp/doctor.json') else {}
+KEEP = time.strftime('%Y-%m-%d', time.gmtime(time.time() + 19800 - 3 * 86400))  # keep the last few days (work-ahead saves under tomorrow too)
+try:
+    from heal import classify; kind, why = classify(log)
+except Exception as e: kind, why = 'unknown', 'reason check failed: %s' % e
+if ok and kind not in ('black-fixed',): kind, why = 'ok', 'uploaded'
 
 def apply(st):
     def rj(p, d):
         try: return json.load(open(os.path.join(st, p)))
         except Exception: return d
-    done = rj('done.json', {}); done = {k: v for k, v in done.items() if k >= day[:8]}
-    if not key.startswith('story:'): done.setdefault(day, []).append(key if ok else 'fail:' + key)
+    done = rj('done.json', {}); done = {k: v for k, v in done.items() if k >= KEEP}
+    fixed = (not ok) and doc.get('result') == 'fixed'  # the AI doctor committed a tested fix -> this try does not count as a fail
+    if not key.startswith('story:'): done.setdefault(day, []).append(key if ok else ('fix:' if fixed else 'fail:') + key)
     json.dump(done, open(os.path.join(st, 'done.json'), 'w'))
+    # why it failed (the app's YouTube Robot tab / watchdog can show it): reasons.json {day: {key: {last, doctor, history}}}
+    rs = rj('reasons.json', {}); rs = {k: v for k, v in rs.items() if k >= KEEP}
+    r = rs.setdefault(day, {}).setdefault(key, {'doctor': 0, 'history': []})
+    last = {'ok': ok, 'kind': kind, 'msg': why, 'ts': int(time.time()), 'time': time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 19800)),
+            'run': os.environ.get('GITHUB_RUN_ID', '')}
+    if doc: last['doctor'] = {k: doc.get(k) for k in ('result', 'file', 'sha', 'why', 'provider')}; r['doctor'] = r.get('doctor', 0) + int(doc.get('attempts', 0))
+    r['last'] = last; r['history'] = (r.get('history') or [])[-5:] + [last]
+    json.dump(rs, open(os.path.join(st, 'reasons.json'), 'w'), ensure_ascii=False, indent=1)
     sc = None
     if os.path.exists('/tmp/script.json'):
         sc = json.load(open('/tmp/script.json')); os.makedirs(os.path.join(st, 'scripts'), exist_ok=True)
@@ -21,7 +36,7 @@ def apply(st):
     tm = re.search(r'(?:title|long slot \d+|slot \d+)[: ]+(.{3,90})', log)
     for u in re.findall(r'uploaded: (https://\S+)', log):
         vid = re.sub(r'.*/', '', u)
-        v.append({'day': day, 'key': key, 'url': u, 'vid': vid, 'title': (sc or {}).get('title') or (tm.group(1).strip() if tm else key),
+        v.append({'day': day, 'key': key, 'url': u, 'vid': vid, 'topic': (sc or {}).get('topic', ''), 'title': (sc or {}).get('title') or (tm.group(1).strip() if tm else key),
                   'time': time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 19800))})
     json.dump(v[-120:], open(os.path.join(st, 'videos.json'), 'w'), ensure_ascii=False)
     if os.path.exists('series.json'): shutil.copy('series.json', os.path.join(st, 'series.json'))
