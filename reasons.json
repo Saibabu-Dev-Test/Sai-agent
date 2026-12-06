@@ -31,15 +31,23 @@
      "ts": 1796555922,
      "time": "2026-12-06 16:48",
      "run": "47643074364"
+    },
+    {
+     "ok": false,
+     "kind": "code",
+     "msg": "TypeError: not all arguments converted during string formatting",
+     "ts": 1796555961,
+     "time": "2026-12-06 16:49",
+     "run": "47643125901"
     }
    ],
    "last": {
     "ok": false,
     "kind": "code",
     "msg": "TypeError: not all arguments converted during string formatting",
-    "ts": 1796555922,
-    "time": "2026-12-06 16:48",
-    "run": "47643074364"
+    "ts": 1796555961,
+    "time": "2026-12-06 16:49",
+    "run": "47643125901"
    }
   }
  }
