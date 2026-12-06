@@ -78,7 +78,7 @@ if __name__ == '__main__':
         try: clips[i] = hf_clip(imgs[i], prompts[i] + ', characters moving as the scene needs: walking, running, dancing, fighting, talking with lip movement, animated film', 200 + i); print('animated', i)
         except Exception as e: print('animation skipped', e); break
     path = build(imgs, audio, clips, '/tmp/film.mp4'); print('video', dur(path), 's', len(clips), 'animated')
-    th = thumbnail(j, j.get('genre', 'Short Film'), imgs[0])
+    th = thumbnail(j, j.get('genre', 'Short Film'), imgs[0], code)
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     if 'en' not in j['titles']: j['titles']['en'] = j['title_en']
     os.environ['LONG'] = '1'

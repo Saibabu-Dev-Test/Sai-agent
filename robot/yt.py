@@ -75,7 +75,7 @@ def script(subj, lang):
            if re.search(r'Ramayan|Mahabhar|Gita', subj) else 'Images must show the topic realistically in its real setting. ')
     p = (era + '%s\nWrite a YouTube Short in %s. Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, natural everyday spoken style like a real person telling a friend, short sentences, for stories include 1-2 short character lines in double quotes, no emojis",'
          ' "scenes": ["4 vivid English image prompts, cinematic 3D animated movie style (like a high quality animated film), each one moment of the story with a clear action to animate, no text, no real people faces"],'
-         ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "titles": {%s}, "description": "3-4 lines in English, first person as the channel creator talking to viewers (e.g. In this video I tell...), natural and different every time, no clickbait, no ALL CAPS", "tags": ["25 high-search YouTube tags that match the topic for this topic, mix of English and %s words"], "hashtags": ["8 hashtags without # that exactly match this video topic (no generic ones like viral or trending)"]}' %
+         ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "hook": "2-4 BIG English words that make people stop scrolling, e.g. RAMA vs RAVANA", "titles": {%s}, "description": "3-4 lines in English, first person as the channel creator talking to viewers (e.g. In this video I tell...), natural and different every time, no clickbait, no ALL CAPS", "tags": ["25 high-search YouTube tags that match the topic for this topic, mix of English and %s words"], "hashtags": ["8 hashtags without # that exactly match this video topic (no generic ones like viral or trending)"]}' %
          (subj, lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC), lang))
     for _ in range(3):
         try:
@@ -236,9 +236,13 @@ def animate(imgs, audio, clips=None, out='/tmp/short.mp4'):
     args = ['ffmpeg', '-y']
     for o in segs: args += ['-i', o]
     args += ['-i', audio]
+    hook = os.environ.get('HOOK_PNG', '')
+    if hook and os.path.exists(hook) and out.endswith('short.mp4'): args += ['-i', hook]
+    else: hook = ''
     fc = ''.join('[%d:v]settb=AVTB,fps=30,format=yuv420p[s%d];' % (i, i) for i in range(n)); last = 's0'
     for i in range(1, n):
         fc += '[%s][s%d]xfade=transition=%s:duration=%s:offset=%.2f[x%d];' % (last, i, ['fade', 'slideleft', 'circleopen', 'smoothup'][i % 4], fade, i * (seg - fade), i); last = 'x%d' % i
+    if hook: fc += '[%s][%d:v]overlay=0:0:enable=\'lt(t,2.5)\'[hk];' % (last, n + 1); last = 'hk'
     args += ['-filter_complex', fc.rstrip(';'), '-map', '[%s]' % last, '-map', '%d:a' % n, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-shortest', out]
     subprocess.run(args, check=True, capture_output=True)
     return out
@@ -337,6 +341,10 @@ if __name__ == '__main__':
     for i, f in enumerate(imgs if ANIM else []):  # real animation while free GPU quota lasts
         try: clips[i] = hf_clip(f, (mot[i] if i < len(mot) else j['scenes'][i]) + ', characters move naturally: walking, talking with lip movement, gestures, as the scene needs', i); print('animated scene', i)
         except Exception as e: print('animation skipped', i, e); break
+    try:  # big hook text on the first 2.5 seconds (Shorts feed shows the first frame)
+        from thumb import make_hook_png
+        os.environ['HOOK_PNG'] = make_hook_png(j.get('hook') or subj.split(':')[0], re.sub(r'\s*#\w+', '', (j.get('titles') or {}).get(code, '')), code)
+    except Exception as e: print('hook text skipped', e)
     path = animate(imgs, audio, clips); print('video', dur(path), 's,', len(clips), 'animated scenes')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     vid = upload(path, j, code, tag); print('uploaded: https://youtube.com/shorts/' + vid)

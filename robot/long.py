@@ -103,8 +103,12 @@ def build(imgs, audio, clips, out='/tmp/long.mp4'):
     subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/list.txt', '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-shortest', out], check=True, capture_output=True)
     return out
 
-def thumbnail(j, name, fallback):
+def thumbnail(j, name, fallback, code='te'):
     f = image(j.get('thumb_prompt') or name, '/tmp/thumb_raw.jpg') or fallback
+    try:  # bold 2-colour English hook + local-language title box (Anton + Noto fonts)
+        from thumb import make_thumb
+        return make_thumb(f, j.get('thumb_text') or name, re.sub(r'\s*#\w+', '', (j.get('titles') or {}).get(code, '') or ''), code)
+    except Exception as e: print('fancy thumbnail failed, simple one', e)
     txt = re.sub(r"[^A-Za-z0-9 ?!-]", '', (j.get('thumb_text') or name)).upper()[:28]
     font = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
     fs = min(96, int(1900 / max(len(txt), 1)))
@@ -140,7 +144,7 @@ if __name__ == '__main__':
         try: clips[i] = hf_clip(imgs[i], prompts[i] + ', slow cinematic camera motion, natural movement', 100 + i); print('animated', i)
         except Exception as e: print('animation skipped', e); break
     path = build(imgs, audio, clips); print('video', dur(path), 's', len(imgs), 'scenes', len(clips), 'animated')
-    th = thumbnail(j, name, imgs[0])
+    th = thumbnail(j, name, imgs[0], code)
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     j['titles'] = {c: re.sub(r'\s*#Shorts', '', t) for c, t in (j.get('titles') or {}).items()}
     if 'en' not in j['titles'] and j.get('title_en'): j['titles']['en'] = j['title_en']
