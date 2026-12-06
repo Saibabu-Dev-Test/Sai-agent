@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       slot: { description: '0 Ramayanam, 1 India, 2-3 world, 4 Mahabharatam/Gita', default: '0' }
+      lang: { description: 'voice language code (te, hi, en...) or empty = rotate', default: '' }
 jobs:
   short:
     runs-on: ubuntu-latest
@@ -16,6 +17,7 @@ jobs:
       - run: pip install -q edge-tts && sudo apt-get install -y -qq ffmpeg >/dev/null
       - env:
           SLOT: ${{ github.event.inputs.slot }}
+          VOICE_LANG: ${{ github.event.inputs.lang }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
