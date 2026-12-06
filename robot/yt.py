@@ -278,15 +278,21 @@ def captions(vid, text, total, src_lang, targets):
     w = [max(len(p), 1) for p in parts]; s = sum(w); times = []; t = 0.0
     for x in w: d = total * x / s; times.append((t, t + d)); t += d
     at = token()
-    for code, lname in targets:
-        tr = None
+    def tr_chunk(ch, lname):
         for _ in range(3):
             try:
-                out = llm('Translate each line from %s to %s. Keep the same number of lines (%d), same order. Reply ONLY a JSON array of strings.\n%s' % (src_lang, lname, len(parts), json.dumps(parts, ensure_ascii=False)))
-                tr = json.loads(re.search(r'\[.*\]', out, re.S).group(0))
-                if len(tr) == len(parts): break
-                tr = None
-            except Exception as e: print('caption translate retry', e)
+                out = llm('Translate each numbered line from %s to %s. Reply ONLY the same numbered lines (%d lines, format "N. text"), nothing else.\n%s' % (src_lang, lname, len(ch), '\n'.join('%d. %s' % (i + 1, p) for i, p in enumerate(ch))))
+                got = {int(m.group(1)): m.group(2).strip() for m in re.finditer(r'^\s*(\d+)[.)]\s*(.+)$', out or '', re.M)}
+                if len(got) >= len(ch) * 0.8: return [got.get(i + 1, ch[i]) for i in range(len(ch))]
+            except Exception as e: print('caption translate retry', str(e)[:100])
+        return None
+    for code, lname in targets:
+        if True:
+            tr = []
+            for k in range(0, len(parts), 15):
+                c = tr_chunk(parts[k:k + 15], lname)
+                if c is None: tr = None; break
+                tr += c
         if not tr: print('caption skipped', code); continue
         srt = '\n'.join('%d\n%s --> %s\n%s\n' % (i + 1, srt_time(a), srt_time(b), str(x).strip()) for i, ((a, b), x) in enumerate(zip(times, tr)))
         meta = json.dumps({'snippet': {'videoId': vid, 'language': code, 'name': lname, 'isDraft': False}})
