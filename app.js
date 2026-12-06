@@ -267,6 +267,11 @@ async function imgFallback(im, prompt, wrap) {
   const tries = [
     async () => (S.useHF !== false ? hfImage(prompt) : null),
     async () => (puterOk() ? puterImage(prompt).catch(puterFail) : null),
+    async () => {                                   // other free model on Pollinations (separate queue)
+      const r = await fetch(imgUrl(prompt).replace('model=flux', 'model=turbo'), { mode: 'cors', credentials: 'omit' });
+      if (!r.ok || !(r.headers.get('content-type') || '').startsWith('image/')) throw new Error('Pollinations turbo ' + r.status);
+      let b = await r.blob(); try { b = await cropWatermark(b); } catch (_) {} return URL.createObjectURL(b);
+    },
     async () => {                                   // last: wait for the next free Pollinations slot
       const wait = Math.max(0, polNext - Date.now());
       if (wait > 0) { const n = document.createElement('div'); n.className = 'meta'; n.textContent = '⏳ Free image slot kosam ' + Math.ceil(wait / 1000) + 's wait…'; im.parentNode && im.parentNode.after(n); await sleep(wait); n.remove(); }
@@ -685,10 +690,38 @@ async function callLLM(messages, onToken, signal, opts) {
     }
     if (onToken) onToken('');
   }
+  // self-heal: before showing an error, try the providers that were skipped as 'down', then the no-key backups
+  if (!opts._healed) {
+    for (const p of chain.filter((x) => live.indexOf(x) === -1 && !(opts.vision && !x.vision))) {
+      try { setStatus('🔁 ' + p.name + ' malli try…'); return { text: await callOnce(p, messages, onToken, signal, opts), provider: p }; }
+      catch (e) { if (e.name === 'AbortError') throw e; errors.push(p.name + ' (retry): ' + String(e.message).slice(0, 80)); }
+    }
+    if (!opts.vision) {
+      try { setStatus('🔁 Free backup AI try chestunna…'); const t = await emergencyText(messages, signal); if (t) { onToken && onToken(t); return { text: t, provider: { id: 'pollinations-backup', name: 'Pollinations backup', model: 'openai' } }; } }
+      catch (e) { if (e.name === 'AbortError') throw e; errors.push('Backup AI: ' + String(e.message).slice(0, 80)); }
+    }
+  }
   const onlyPol = live.every((p) => p.id === 'pollinations');
   throw new Error('Anni AI providers fail ayyayi:\n' + errors.join('\n') + (onlyPol ? '\n\n💡 Pollinations free = 45 sec ki 1 reply matrame. Fast & reliable kosam Settings lo free Groq key pettandi.' : ''));
 }
 
+
+/* last-resort free text AI (no key, simple GET = no CORS preflight): gen.pollinations.ai -> text.pollinations.ai */
+async function emergencyText(messages, signal) {
+  const flat = messages.map((m) => (m.role === 'system' ? 'Instructions: ' : m.role === 'user' ? 'User: ' : 'Assistant: ') + (typeof m.content === 'string' ? m.content : (m.content || []).map((c) => c.text || '').join(' '))).join('\n');
+  const q = encodeURIComponent((flat.length > 3500 ? flat.slice(0, 800) + '\n...\n' + flat.slice(-2600) : flat) + '\nAssistant:');
+  const errs = [];
+  for (const u of ['https://gen.pollinations.ai/text/' + q, 'https://text.pollinations.ai/' + q + '?model=openai']) {
+    for (let k = 0; k < 2; k++) {
+      try {
+        const r = await fetch(u, { signal: signal || AbortSignal.timeout(60000) });
+        if (r.ok) { const t = (await r.text()).trim(); if (t && !/^\{"(status|error)"/.test(t)) return t; }
+        errs.push(r.status); if (r.status === 402 || r.status === 429) await sleep(k ? 0 : 6000); else break;
+      } catch (e) { if (e.name === 'AbortError' && signal && signal.aborted) throw e; errs.push(e.message); }
+    }
+  }
+  throw new Error('backup busy (' + errs.join(', ') + ')');
+}
 
 /* ================= Live web search (free, no key) ================= */
 const WEB_RE = /(research|parisodhan|vetuku|search|bill|chattam|\bact\b|law|delimitation|pass ayy|news|vartha|varthalu|latest|today|ee roju|eeroju|ippudu|ipudu|current|recent|live|score|result|gelich|gelicha|won |winner|election|ennika|chairman|chairperson|mayor|minister|\bcm\b|\bmla\b|\bmp\b|price|rate|dhara|gold|petrol|weather|vatavaranam|varsham|match|ipl|cricket|stock|share|release|trailer|box office|collection|2025|2026|2027|who is|evaru|eppudu|when is|ఈరోజు|వార్త|ఎవరు|గెలి|ధర|ఫలిత)/i;
@@ -739,6 +772,14 @@ async function webSearch(q, news) {
   const add = (x) => { if (!x || !x.url) return; const k = x.url.replace(/[?#].*$/, ''); if (seen.has(k)) return; seen.add(k); res.push(x); };
   for (let i = 0; i < 4; i++) { add(web[i]); add(nws[i]); if (i < 2) add(soc[i]); }
   res = res.slice(0, 10);
+  if (!res.length) {  // self-heal: DuckDuckGo lite page (different server) before Wikipedia
+    try {
+      const t = await fetchT('https://r.jina.ai/https://lite.duckduckgo.com/lite/?q=' + encodeURIComponent(q) + '&kl=in-en', 20000);
+      const re2 = /\[([^\]]{8,})\]\((https?:\/\/[^)\s]+)\)/g; let m2;
+      while ((m2 = re2.exec(t)) && res.length < 6) { let url = m2[2]; const u2 = /[?&]uddg=([^&]+)/.exec(url); if (u2) { try { url = decodeURIComponent(u2[1]); } catch (_) {} } if (/duckduckgo\.com|jina\.ai/.test(url)) continue; if (!res.some((x) => x.url === url)) res.push({ title: m2[1].replace(/\*\*/g, '').trim(), url, snippet: '', kind: 'web' }); }
+      if (res.length) logHealth('info', 'Web search: DuckDuckGo lite backup pani chesindi');
+    } catch (e) { logHealth('warn', 'DuckDuckGo lite backup fail: ' + e.message); }
+  }
   if (!res.length) {
     try { const j = JSON.parse(await fetchT('https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=4&srsearch=' + encodeURIComponent(q), 12000));
       res = (j.query && j.query.search || []).map((x) => ({ title: x.title + ' (Wikipedia)', url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(x.title.replace(/ /g, '_')), snippet: x.snippet.replace(/<[^>]+>/g, ''), kind: 'wiki' })); }
@@ -1068,6 +1109,28 @@ function wrapLines(ctx, text, maxW) {
   words.forEach((w) => { const t = line ? line + ' ' + w : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; });
   if (line) lines.push(line); return lines.slice(0, 3);
 }
+/* one scene picture: Pollinations -> Pollinations turbo -> HF FLUX -> Puter -> (wait for the free slot) -> own drawn card. Never empty. */
+async function sceneImage(sc, u, i, W, H, rep) {
+  const tries = [
+    ['Pollinations', () => loadImage(u)],
+    ['Pollinations turbo', () => loadImage(u.replace('&seed=', '&model=turbo&seed='))],
+    ['HF FLUX', async () => (S.useHF !== false ? loadImage(await hfImage(sc.prompt + ', vertical')) : null)],
+    ['Puter', async () => (puterOk() ? loadImage(await puterImage(sc.prompt).catch(puterFail)) : null)],
+    ['Pollinations (46s wait)', async () => { await sleep(46000); return loadImage(u.replace('&seed=', '&seed=1')); }]
+  ];
+  for (let k = 0; k < tries.length; k++) {
+    if (curAbort && curAbort.signal.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
+    if (k === 4 && i > 1) break;                         // long wait only for the first scenes
+    try { const im = await tries[k][1](); if (im) { if (k) rep.push([true, 'Scene ' + (i + 1) + ': ' + tries[k][0]]); return im; } }
+    catch (e) { if (e && e.name === 'AbortError') throw e; logHealth('warn', 'Video image ' + (i + 1) + ' ' + tries[k][0] + ': ' + ((e && e.message) || e)); }
+  }
+  rep.push([false, 'Scene ' + (i + 1) + ': free images busy – own colour card vaadanu']);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, 'hsl(' + ((i * 67) % 360) + ',55%,25%)'); g.addColorStop(1, 'hsl(' + ((i * 67 + 140) % 360) + ',60%,45%)');
+  x.fillStyle = g; x.fillRect(0, 0, W, H); x.fillStyle = '#fff'; x.font = 'bold 52px sans-serif'; x.textAlign = 'center';
+  wrapLines(x, sc.caption || sc.prompt.slice(0, 60), W - 100).forEach((l, n) => x.fillText(l, W / 2, H / 2 - 60 + n * 64));
+  return loadImage(c.toDataURL('image/jpeg', 0.9));
+}
 async function makeSlideshow(idea) {
   if (busy) { toast('Konchem wait – inka pani avthondi'); return; }
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { addSys('❌ Ee browser lo video recording support ledu. Chrome lo open cheyyandi.'); return; }
@@ -1085,11 +1148,12 @@ async function makeSlideshow(idea) {
     } catch (e) { if (e.name === 'AbortError') throw e; }
     if (!scenes || scenes.length < 2) scenes = [1, 2, 3, 4].map((i) => ({ prompt: idea + ', cinematic scene ' + i + ' of 4, vertical', caption: '' }));
     const W = 720, H = 1280, seed = Math.floor(Math.random() * 1e6);
-    const imgs = [];
+    const imgs = [], vrep = [];
     for (let i = 0; i < scenes.length; i++) {
       setStatus('🎨 Image ' + (i + 1) + '/' + scenes.length + ' create avthondi…');
       const u = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(scenes[i].prompt.slice(0, 500)) + '?width=' + W + '&height=' + Math.round(H / WM_KEEP) + '&nologo=true&seed=' + (seed + i);
-      try { imgs.push({ im: await loadImage(u), cap: scenes[i].caption || '' }); } catch (e) { logHealth('warn', 'Video image ' + (i + 1) + ' fail: ' + e.message); }
+      const im = await sceneImage(scenes[i], u, i, W, H, vrep);
+      imgs.push({ im, cap: scenes[i].caption || '' });
       if (curAbort.signal.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
     }
     if (imgs.length < 2) throw new Error('Images load avvaledu (internet slow?). Malli try cheyyandi.');
@@ -1135,6 +1199,7 @@ async function makeSlideshow(idea) {
     const a = document.createElement('a'); a.href = url; a.download = 'sai-video-' + Date.now() + '.' + ext; a.className = 'btn pri'; a.style.display = 'inline-block'; a.style.marginTop = '6px'; a.textContent = '⬇️ Download video'; card.appendChild(a);
     const mt = document.createElement('div'); mt.className = 'meta'; mt.textContent = imgs.length + ' scenes · ' + Math.round(total / 1000) + 's · ' + Math.round(blob.size / 1024) + ' KB · chat lo save avvadu, download cheskondi'; card.appendChild(mt);
     chat.push({ role: 'assistant', content: '🎬 Video chesa: ' + idea + ' (' + imgs.length + ' scenes). Malli kavalante `/video ' + idea + '`', t: now(), via: 'Sai video maker' }); saveChat();
+    if (vrep.length) report('Video – free backups vaadanu', vrep);
     scrollDown();
   } catch (e) {
     card.remove(); addSys(e.name === 'AbortError' ? '⏹ Video aapesam' : '❌ Video fail: ' + e.message);
@@ -2323,12 +2388,22 @@ async function autoApply(what, auto) {
   const ok = await bootTest(pending.newSrc);
   if (!ok) {
     pending = null;
+    if (auto && auto.heal) return healNext(auto.heal, 'hidden boot test lo boot avvaledu');
     if (!auto || auto.retry !== false) { addSys('⚠️ Test lo boot avvaledu – apply cheyyaledu. Inko vidhanga malli try chestunna…'); return upgrade(what + '\n(Previous attempt did not boot. Make a smaller, safer change.)', { retry: false }); }
     addSys('❌ Auto-upgrade: test pass avvaledu, kabatti old version ne unchanu (safe). Vere words lo cheppandi.'); return;
   }
   store.set('sai_after_upgrade', { what: String(what).split('\n')[0].slice(0, 160), ver: pending.newVer, t: now() });
   addSys('✅ Test pass. Apply chesi app ni update chestunna…');
+  const hv = pending.newVer, hvia = pending.via;
   await applyPending(null);
+  if (auto && auto.heal) {
+    const up = upgrades[upgrades.length - 1] || {};
+    if (up.version === hv) {
+      store.set('sai_heal_check', { ver: hv, prevCommit: up.prevCommit, t: now() });
+      auto.heal.steps.push([true, 'Try ' + auto.heal.i + ' (' + (hvia || auto.heal.cur) + '): syntax ✔ hidden boot test ✔ → test v' + hv + ' lo save']);
+    } else auto.heal.steps.push([false, 'Try ' + auto.heal.i + ': save avvaledu']);
+    report('Auto-solve: ' + auto.heal.key.slice(0, 60), auto.heal.steps);
+  }
   // poll until the new version is live, then reload to show the result
   const want = store.get('sai_after_upgrade', {}).ver;
   for (let i = 0; i < 30; i++) {
@@ -2342,14 +2417,48 @@ function showAfterUpgrade() {
   if (now() - (a.t || 0) > 3600000) return;
   addSys('🎉 **Auto-upgrade done → v' + a.ver + '**\n"' + a.what + '" add/fix chesa. Try cheyyandi! Nachakapothe `/rollback`.');
 }
-// auto-solve: a real code error -> ask AI to fix it automatically (max once per error per day)
+// auto-solve: a real code error -> up to 3 fix tries (different free AI + different approach each time, once per error per day).
+// Every candidate: syntax check + hidden boot test before it is saved (test build); after reload it is checked again and rolled back if it broke boot.
+const HEAL_WAYS = ['Fix the root cause with the smallest possible change.',
+  'The previous fix failed. Make the smallest safe change: add a null/undefined check or try/catch exactly where the error happens.',
+  'Two fixes failed. Only wrap the failing code in try { } catch (e) { logHealth(\'warn\', e.message) } so the app keeps working; change nothing else.'];
 function autoFixError(msg) {
   if (S.autoFix === false || !ghReady() || busy || /preview=1/.test(location.search)) return;
   if (/Script error|ResizeObserver|AbortError|network|Failed to fetch|Load failed|puter|extension/i.test(msg)) return;
   const seen = store.get('sai_autofix_seen', {}); const key = msg.slice(0, 120);
   if (seen[key] && now() - seen[key] < 86400000) return;
   seen[key] = now(); store.set('sai_autofix_seen', seen);
-  setTimeout(() => { if (!busy) { addSys('🩹 Auto-solve: error dorikindi → "' + key + '". Nene fix chestunna…'); upgrade('Fix this runtime error in app.js without removing features: ' + msg, { retry: true, core: true }); } }, 4000);
+  setTimeout(() => { if (!busy) { addSys('🩹 Auto-solve: error dorikindi → "' + key + '". Nene fix chestunna (3 vidhaluga try chesta)…'); healNext({ msg, key, i: 0, steps: [], plan: healPlan() }); } }, 4000);
+}
+function healPlan() {
+  const ids = []; ['gemini', 'groq', 'openrouter', 'extra', 'puter', 'pollinations'].forEach((id) => { if (providers().some((p) => p.id === id) && ids.indexOf(id) === -1) ids.push(id); });
+  const plan = ids.slice(0, 3); while (plan.length && plan.length < 3) plan.push(plan[plan.length - 1]);
+  return plan.length ? plan : [null];
+}
+function healNext(h, why) {
+  if (why) { h.last = String(why).slice(0, 200); h.steps.push([false, 'Try ' + h.i + ' (' + (h.cur || 'AI') + '): ' + h.last.slice(0, 110)]); }
+  if (h.i >= h.plan.length || h.i >= HEAL_WAYS.length) { h.steps.push([false, 'Fix dorakaledu – paatha working version ne undi (safe). Health 🩺 lo error chudandi.']); report('Auto-solve: ' + h.key.slice(0, 60), h.steps); logHealth('warn', 'auto-solve gave up: ' + h.key); return; }
+  const id = h.plan[h.i]; h.cur = id || 'AI'; const way = HEAL_WAYS[h.i]; h.i++;
+  if (h.i > 1) addSys('🔁 Auto-solve try ' + h.i + '/' + h.plan.length + ' – ' + h.cur + ' tho, inko vidhanga…');
+  return upgrade('Fix this runtime error in app.js without removing features: ' + h.msg + '\n' + way + (h.last ? '\n(Previous attempt failed: ' + h.last + ')' : ''), { retry: false, core: true, quiet: h.i > 1, prefer: id, heal: h });
+}
+// after a reload: did the auto-solve test build boot? yes -> tell; it failed (loader skipped it) -> put the previous code back automatically
+async function healCheck() {
+  const c = store.get('sai_heal_check', null); if (!c || /preview=1/.test(location.search)) return;
+  if (now() - (c.t || 0) > 2 * 864e5) { store.set('sai_heal_check', null); return; }
+  if (window.__SAI_DEV_VER === c.ver) { store.set('sai_heal_check', null); addSys('✅ Auto-solve fix (test v' + c.ver + ') boot ayyindi, pani chestondi. Bagunte ☰ → 🚀 Publish.'); return; }
+  if (localStorage.getItem('sai_dev_skip') !== c.ver || !ghReady() || !c.prevCommit) return;
+  store.set('sai_heal_check', null);
+  const steps = [[false, 'Test v' + c.ver + ' phone lo boot avvaledu']];
+  try {
+    const old = await ghGetFile('app-dev.js', c.prevCommit).catch(() => ghGetFile('app.js', c.prevCommit));
+    new Function(old.text);
+    const cur = await ghGetFile('app-dev.js'); const dv = await ghGetFile('dev.json'); const nv = bumpVersion(c.ver);
+    await ghPutFile('app-dev.js', old.text, cur.sha, 'Sai Agent auto-solve rollback: v' + c.ver + ' did not boot (test)');
+    await ghPutFile('dev.json', JSON.stringify({ version: nv }, null, 2) + '\n', dv.sha, 'Sai Agent auto-solve rollback (test ' + nv + ')');
+    steps.push([true, 'Automatic rollback: paatha code (commit ' + String(c.prevCommit).slice(0, 7) + ') test v' + nv + ' ga malli pettanu']);
+  } catch (e) { steps.push([false, 'Rollback fail: ' + e.message + ' – `/rollback` try cheyyandi']); }
+  report('Auto-solve rollback', steps);
 }
 
 let pending = null; // {newSrc, appSha, verSha, newVer, msg, kind}
@@ -2377,7 +2486,7 @@ async function upgrade(what, auto) {
       'If the file is better rewritten whole, instead return the complete new file inside one ```js code block.';
     const msgs = [{ role: 'system', content: sys }, { role: 'user', content: 'CHANGE REQUEST: ' + what + '\n\nCURRENT app.js:\n```js\n' + cur.text + '\n```' }];
     // big prompt: prefer Gemini (big free token limits), longer timeout
-    const res = await callLLM(msgs, null, curAbort.signal, { prefer: S.geminiKey ? 'gemini' : null, timeoutMs: 120000, temperature: 0.2, maxTokens: 32000 });
+    const res = await callLLM(msgs, null, curAbort.signal, { prefer: (auto && auto.prefer) || (S.geminiKey ? 'gemini' : null), timeoutMs: 120000, temperature: 0.2, maxTokens: 32000 });
     const reply = stripThink(res.text);
     let newSrc, hunks;
     if (reply.indexOf('<<<<<<< SEARCH') > -1) {
@@ -2402,6 +2511,7 @@ async function upgrade(what, auto) {
     if (auto || S.autoUpgrade !== false) { setBusy(false); await autoApply(what, auto); return; }
     showUpgradeCard();
   } catch (e) {
+    if (auto && auto.heal && e.name !== 'AbortError') { setBusy(false); return healNext(auto.heal, e.message); }
     if (auto && auto.retry !== false && e.name !== 'AbortError' && !/token|owner|repo|401|403|404/i.test(e.message)) { setBusy(false); addSys('🔁 Auto-solve: modati try fail (' + e.message.slice(0, 80) + ') – malli try chestunna…'); return upgrade(what + '\n(Previous attempt failed: ' + e.message.slice(0, 200) + ')', { retry: false }); }
     if (e.name === 'AbortError') addSys('⏹ Upgrade aapesam.');
     else addSys('❌ Upgrade fail: ' + e.message);
@@ -2553,6 +2663,7 @@ function init() {
   try { cloudBoot(); } catch (e) { logHealth('warn', 'cloud: ' + e.message); }
   setTimeout(() => { loadPlugins().catch((e) => logHealth('warn', 'plugins: ' + e.message)); }, 300);
   if (!/preview=1/.test(location.search)) setTimeout(showAfterUpgrade, 800);
+  setTimeout(() => { healCheck().catch((e) => logHealth('warn', 'heal check: ' + e.message)); }, 2500);
 }
 
 init();
