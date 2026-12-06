@@ -83,10 +83,10 @@
   {
     "name": "reinstall-11917",
     "file": "reinstall-11917.js",
-    "desc": "reinstall app to version v1.9.17 by clearing stored data and reloading (Tenglish)",
-    "use": "\"/reinstall11917\" command in chat",
-    "ver": "1796550360518",
+    "desc": "reinstall app to version 1.9.17 by clearing stored data and reloading (Tenglish)",
+    "use": "top‑bar lo 🔄 button tap cheyyandi (or /reinstall command)",
+    "ver": "1796550474285",
     "on": true,
-    "t": "2026-12-06T09:46:04.012Z"
+    "t": "2026-12-06T09:47:55.999Z"
   }
 ]
