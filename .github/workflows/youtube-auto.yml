@@ -6,7 +6,7 @@ name: youtube-auto
 on:
   schedule: [{ cron: '*/15 * * * *' }]
   workflow_dispatch:
-permissions: { contents: write }
+permissions: { contents: write, actions: write }
 concurrency: { group: youtube-auto, cancel-in-progress: false }
 jobs:
   make:
@@ -60,3 +60,10 @@ jobs:
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: cd robot && python3 ab.py
+      - name: keep the robot awake (GitHub timer skips -> next run starts itself)
+        if: always()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          # nothing made this time -> wait 12 min before the next check (keeps the 10 daily slots on time)
+          if [ -z "${{ steps.due.outputs.kind }}" ]; then sleep 720; fi
+          gh workflow run youtube-auto.yml --repo "${{ github.repository }}" --ref main || true
