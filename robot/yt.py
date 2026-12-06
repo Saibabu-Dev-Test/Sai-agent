@@ -268,7 +268,8 @@ def upload(path, j, code, tag):
     at = token()
     tt = j.get('titles') or {}
     sx = '' if os.environ.get('LONG') else ' #Shorts'
-    def T(c): return ((tt.get(c) or tt.get('en') or tag).strip()[:88] + sx)[:100]
+    ep = ' | Ep %d' % (int((time.time() - 1796495400) // 86400) + 1) if tag in ('Ramayanam', 'Mahabharatam', 'BhagavadGita') else ''  # daily episode: 2026-12-06 = Ep 1
+    def T(c): return ((re.sub(r'\s*\|?\s*(Ep|Episode)\s*\d+', '', tt.get(c) or tt.get('en') or tag).strip()[:80] + ep + sx))[:100]
     # Hashtags: up to 10 that match the topic, no generic spam tags (YouTube ignores ALL hashtags if a video has more than 60; first 3 show above the title)
     lang = {'te': 'telugu', 'hi': 'hindi', 'ta': 'tamil', 'kn': 'kannada', 'ml': 'malayalam', 'en': 'english'}.get(code, 'telugu')
     base = ['Shorts'] if sx else []

@@ -25,7 +25,7 @@ def story(kind, day, lang, series):
             head = 'Create a NEW long-running animated web series (genre: %s) and write EPISODE 1.' % g
         else:
             head = ('Write EPISODE %d of the animated web series "%s" (genre: %s). Main characters: %s. Story so far: %s. Continue the story, add a new twist, end on a cliffhanger.'
-                    % (series['episode'] + 1, series['title'], series['genre'], series.get('characters', ''), series.get('recap', '')))
+                    % (day + 1, series['title'], series['genre'], series.get('characters', ''), series.get('recap', '')))
     else:
         g = GENRES[day % len(GENRES)]
         head = 'Write a complete animated short film (genre: %s) with a clear beginning, middle, twist and satisfying ending.' % g
@@ -64,7 +64,7 @@ if __name__ == '__main__':
     except Exception: series = {}
     j = story(kind, day, lang, series)
     if kind == 'series':
-        ep = series.get('episode', 0) + 1 if series.get('title') else 1
+        ep = day + 1  # one episode per day: 2026-12-06 = Ep 1, next day Ep 2 ...
         title = series.get('title') or j.get('series_title') or j.get('title_en')
         j['title_en'] = '%s | Episode %d' % (title, ep)
         j['titles'] = {c: '%s | Ep %d' % (t, ep) for c, t in (j.get('titles') or {}).items()}
