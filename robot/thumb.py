@@ -76,3 +76,77 @@ def make_hook_png(hook, local, code, out='/tmp/hook.png'):
     im.paste(Image.new('RGBA', (W, H), (0, 0, 0, 255)), (0, 0), sh.resize((W, H)))
     draw_text(im, hook, local, code, W, H, vertical=True).save(out)
     return out
+
+
+# ---------- 3 different big-creator styles per video (the robot tests each one and keeps the one with most views) ----------
+def _cover(src, W, H):
+    im = Image.open(src).convert('RGB'); im = im.crop((0, 0, im.width, int(im.height * 0.93)))
+    s = max(W / im.width, H / im.height); im = im.resize((int(im.width * s) + 1, int(im.height * s) + 1), Image.LANCZOS)
+    l, t = (im.width - W) // 2, (im.height - H) // 2; im = im.crop((l, t, l + W, t + H))
+    im = ImageEnhance.Contrast(im).enhance(1.22); im = ImageEnhance.Color(im).enhance(1.4)
+    return im.filter(ImageFilter.UnsharpMask(2, 130, 3))
+
+def _badge(d, xy, text, code, bg, fg='white', size=46, right=False):
+    f = local_font(code, size) if re.search(r'[^\x00-\x7f]', text) else font('Anton', size)
+    w = int(d.textlength(text, font=f)) + 36; h = int(size * 1.5)
+    x, y = xy; x = x - w if right else x
+    d.rounded_rectangle([x, y, x + w, y + h], 14, fill=bg, outline='white', width=4)
+    d.text((x + 18, y + h // 2), text, font=f, fill=fg, anchor='lm')
+
+def _arrow(d, x, y, s=1.0, color='#FFE600'):
+    pts = [(0, 30), (110, 30), (110, 0), (170, 55), (110, 110), (110, 80), (0, 80)]
+    pts = [(x + px * s, y + py * s) for px, py in pts]
+    d.polygon(pts, fill=color, outline='black'); d.line(pts + [pts[0]], fill='black', width=6)
+
+def _glow(im, box, color=(255, 230, 0)):
+    m = Image.new('L', im.size, 0); ImageDraw.Draw(m).ellipse(box, fill=255); m = m.filter(ImageFilter.GaussianBlur(40))
+    return Image.composite(Image.new('RGB', im.size, color), im, m.point(lambda v: v * 0.45))
+
+def badges(info):
+    lang = {'te': 'తెలుగు', 'hi': 'हिंदी', 'ta': 'தமிழ்', 'kn': 'ಕನ್ನಡ', 'ml': 'മലയാളം', 'en': 'ENGLISH'}
+    return (info.get('badge') or 'NEW').upper()[:14], lang.get(info.get('code', 'te'), '')
+
+def make_variants(imgs, info, out_prefix='/tmp/thumbv'):
+    """imgs: 2-3 picture files of the video. info: hook, local (title in viewer language), code, badge (e.g. EP 3 / NEW / 10 FACTS), sub (2nd short line)."""
+    W, H = 1280, 720; code = info.get('code', 'te'); hook = info.get('hook', ''); local = info.get('local', ''); b1, lb = badges(info)
+    outs = []
+    # A: subject right + glow, 2-colour hook left, title box, badges
+    im = _cover(imgs[0], W, H); im = _glow(im, (W * 0.5, H * 0.05, W * 1.05, H * 0.95))
+    g = Image.new('L', (W, 1)); [g.putpixel((x, 0), int(220 * max(0, 1 - x / (W * 0.62)) ** 1.3)) for x in range(W)]
+    im = Image.composite(Image.new('RGB', (W, H), 'black'), im, g.resize((W, H)))
+    d = ImageDraw.Draw(im); draw_text(im, hook, local, code, W, H)
+    _badge(d, (W - 24, 22), lb, code, '#E1191E', right=True); _badge(d, (W - 24, 112), b1, 'en', '#111111', '#FFE600', right=True)
+    outs.append(out_prefix + '0.jpg'); im.save(outs[-1], quality=92)
+    # B: split screen of two moments with a diagonal cut + big centred hook + arrow (before/after, vs style)
+    a = _cover(imgs[0], W, H); b = _cover(imgs[1 % len(imgs)], W, H)
+    m = Image.new('L', (W, H), 0); ImageDraw.Draw(m).polygon([(W * 0.55, 0), (W, 0), (W, H), (W * 0.45, H)], fill=255)
+    im = Image.composite(b, a, m); d = ImageDraw.Draw(im)
+    d.line([(W * 0.55, 0), (W * 0.45, H)], fill='white', width=14); d.line([(W * 0.55, 0), (W * 0.45, H)], fill='#FFE600', width=6)
+    dark = Image.new('RGBA', (W, H), (0, 0, 0, 0)); ImageDraw.Draw(dark).rectangle([0, H - 250, W, H], fill=(0, 0, 0, 170)); im.paste(dark, (0, 0), dark)
+    d = ImageDraw.Draw(im); hk = re.sub(r'[^A-Za-z0-9 ?!\'-]', '', hook).upper()[:30]
+    f, ls = fit(d, hk, 'Anton', W - 120, 1, 150, maxh=170)
+    d.text((W // 2, H - 150), ls[0] if ls else '', font=f, fill='#FFE600', anchor='mm', stroke_width=8, stroke_fill='black')
+    if local:
+        lf, lls = fit(d, local[:50], code, W - 160, 1, 50, local=True)
+        d.text((W // 2, H - 40), lls[0] if lls else '', font=lf, fill='white', anchor='mm', stroke_width=4, stroke_fill='black')
+    _arrow(d, int(W * 0.30), int(H * 0.22), 1.1); _badge(d, (24, 22), b1, 'en', '#E1191E')
+    _badge(d, (W - 24, 22), lb, code, '#111111', '#FFE600', right=True)
+    outs.append(out_prefix + '1.jpg'); im.save(outs[-1], quality=92)
+    # C: viewer-language title is the hero (huge), zoomed subject, red ring highlight, yellow frame
+    im = _cover(imgs[2 % len(imgs)], W, H)
+    g = Image.new('L', (W, 1)); [g.putpixel((x, 0), int(200 * max(0, 1 - x / (W * 0.7)))) for x in range(W)]
+    im = Image.composite(Image.new('RGB', (W, H), (20, 0, 0)), im, g.resize((W, H)))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, W - 1, H - 1], outline='#FFE600', width=18)
+    big = local or hook
+    lf, lls = fit(d, big[:44], code, int(W * 0.6), 3, 120, local=bool(local), maxh=int(H * 0.62))
+    y = 60
+    for i, l in enumerate(lls):
+        d.text((50, y), l, font=lf, fill='#FFFFFF' if i % 2 == 0 else '#FFE600', stroke_width=max(5, lf.size // 12), stroke_fill='black'); y += int(lf.size * 1.4)
+    sub = re.sub(r'[^A-Za-z0-9 ?!\'-]', '', hook).upper()[:24] if local else ''
+    if sub:
+        sf = font('Anton', 64); w = int(d.textlength(sub, font=sf)) + 40
+        d.rectangle([40, H - 130, 40 + w, H - 40], fill='#E1191E'); d.text((60, H - 85), sub, font=sf, fill='white', anchor='lm')
+    _badge(d, (W - 30, H - 120), b1, 'en', '#111111', '#FFE600', right=True)
+    outs.append(out_prefix + '2.jpg'); im.save(outs[-1], quality=92)
+    return outs

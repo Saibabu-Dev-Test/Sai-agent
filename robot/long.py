@@ -23,6 +23,11 @@ def news(q):
     except Exception as e: print('news fail', e); return []
 
 def plan():
+    from yt import story
+    st = story()
+    if st:
+        code, lang, voice = next((x for x in LANGS if x[0] == st.get('lang', 'te')), LANGS[0])
+        return 0, code, lang, voice, (st.get('title') or 'Story')[:60], st
     day = int((time.time() - 1796495400) // 86400)  # day 0 = 2026-12-06 IST
     h = time.gmtime().tm_hour
     slot = int(os.environ['SLOT']) if os.environ.get('SLOT', '').strip() else {1: 0, 13: 1}.get(h, 0)
@@ -40,7 +45,38 @@ def plan():
         if hl: head = ' Recent news you may use: ' + ' | '.join(hl) + '.'
     return slot, code, lang, voice, name, 'Topic: ' + about + '.' + head + ' Only true, checkable facts; if something is a theory, say it is a theory.'
 
+def story_long(name, st, lang):
+    # the creator's own long story: read exactly, split into parts; AI only adds pictures, titles and tags
+    text = st.get('text', '').strip(); film = st.get('kind') == 'film'
+    if st.get('mode') == 'idea' or len(text.split()) < 300:
+        return script(name, "The creator's own story idea (title: %s): %s. Write the full video from this idea; keep the creator's idea, characters and ending exactly." % (name, re.sub(r'\s+', ' ', text)) +
+                      (' It is an animated short film with characters and dialogues.' if film else ''), lang)
+    paras = [p.strip() for p in re.split(r'\n', text) if p.strip()]; target = max(80, len(text.split()) // 8)
+    secs, cur = [], ''
+    for p in paras:
+        cur = (cur + '\n' + p).strip()
+        if len(cur.split()) >= target: secs.append(cur); cur = ''
+    if cur:
+        if secs and len(cur.split()) < 40: secs[-1] += '\n' + cur
+        else: secs.append(cur)
+    style = 'cinematic 3D animated film style, same character looks in every picture' if film else 'realistic cinematic photo style'
+    p = ("The creator's own story in %s, in %d numbered parts:\n%s\nCreator title: %s\nReply ONLY JSON: {\"scenes\": [[\"2 vivid English image prompts for part 1, %s, no text\"], ... one pair per part, %d pairs],"
+         " \"title_en\": \"English title, max 60 chars\", \"thumb_text\": \"2-4 BIG English words\", \"thumb_prompt\": \"English prompt: dramatic close-up of the main subject, bright colors, no text\","
+         " \"titles\": {%s}, \"description\": \"3-4 lines in English, first person as the creator (I wrote this story...), no clickbait\", \"tags\": [\"25 YouTube tags that match this story\"], \"hashtags\": [\"8 hashtags without # that match this story\"]}" %
+         (lang, len(secs), '\n'.join('%d. %s' % (i + 1, x[:700]) for i, x in enumerate(secs)), name, style, len(secs), ', '.join('"%s": "the creator title in %s"' % (c, n) for c, n in LOC)))
+    j = {}
+    for _ in range(3):
+        try:
+            j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
+            if j.get('scenes'): break
+        except Exception as e: print('story plan retry', e); j = {}
+    sc = j.get('scenes') or []
+    j['sections'] = [{'text': x, 'scenes': (sc[i] if i < len(sc) and isinstance(sc[i], list) else [name + ', ' + style])[:2]} for i, x in enumerate(secs)]
+    j.setdefault('title_en', name); j.setdefault('titles', {})
+    return j
+
 def script(name, subj, lang):
+    if isinstance(subj, dict): return story_long(name, subj, lang)
     """Step 1: small JSON (titles, tags, outline). Step 2: each part written separately (long JSON breaks)."""
     p = ('%s\nPlan a 10 minute YouTube video in %s. Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG curiosity-making English words for the thumbnail, e.g. NOBODY KNOWS THIS",'
          ' "outline": ["8 short English points, one per part of the video, in order"],'
@@ -103,8 +139,15 @@ def build(imgs, audio, clips, out='/tmp/long.mp4'):
     subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/list.txt', '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-shortest', out], check=True, capture_output=True)
     return out
 
-def thumbnail(j, name, fallback, code='te'):
+def thumbnail(j, name, fallback, code='te', imgs=None, badge='NEW'):
     f = image(j.get('thumb_prompt') or name, '/tmp/thumb_raw.jpg') or fallback
+    try:  # 3 different big-creator styles; robot shows each one for a day and keeps the one with most views
+        from thumb import make_variants
+        outs = make_variants([f] + [x for x in (imgs or []) if x and x != f][:2], {'hook': j.get('thumb_text') or name, 'code': code, 'badge': badge,
+                             'local': re.sub(r'\s*#\w+', '', (j.get('titles') or {}).get(code, '') or '')})
+        json.dump({'files': outs, 'cur': 0, 'set_at': time.time(), 'views': []}, open('/tmp/thumbs.json', 'w'))
+        return outs[0]
+    except Exception as e: print('3 thumbnails failed, one style used', e)
     try:  # bold 2-colour English hook + local-language title box (Anton + Noto fonts)
         from thumb import make_thumb
         return make_thumb(f, j.get('thumb_text') or name, re.sub(r'\s*#\w+', '', (j.get('titles') or {}).get(code, '') or ''), code)
@@ -140,11 +183,11 @@ if __name__ == '__main__':
     imgs = [f for f in (image(p, '/tmp/limg%d.jpg' % i) for i, p in enumerate(prompts)) if f]
     if len(imgs) < 4: raise SystemExit('images failed - retry')
     clips = {}
-    for i in range(0):  # facts/news videos: picture motion only, free GPU saved for stories
+    for i in range(6 if os.environ.get('STORY_ANIM') else 0):  # facts/news videos: picture motion only, free GPU saved for stories
         try: clips[i] = hf_clip(imgs[i], prompts[i] + ', slow cinematic camera motion, natural movement', 100 + i); print('animated', i)
         except Exception as e: print('animation skipped', e); break
     path = build(imgs, audio, clips); print('video', dur(path), 's', len(imgs), 'scenes', len(clips), 'animated')
-    th = thumbnail(j, name, imgs[0], code)
+    th = thumbnail(j, name, imgs[0], code, imgs[1:], 'MY STORY' if os.environ.get('STORY_ID') else 'NEW')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     j['titles'] = {c: re.sub(r'\s*#Shorts', '', t) for c, t in (j.get('titles') or {}).items()}
     if 'en' not in j['titles'] and j.get('title_en'): j['titles']['en'] = j['title_en']

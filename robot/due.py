@@ -13,4 +13,15 @@ for kind, slot, hh, mm in JOBS:
         print('due', kind, slot)
         with open(os.environ.get('GITHUB_OUTPUT', '/dev/null'), 'a') as o: o.write('kind=%s\nslot=%d\nkey=%s\ntoday=%s\npublish=%s\n' % (kind, slot, key, today, time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.mktime(time.strptime(today + ' %02d:%02d' % (hh, mm), '%Y-%m-%d %H:%M')) - time.timezone - 19800))))
         break
-else: print('nothing due', today, mins)
+else:
+    # nothing scheduled right now -> make the creator's own story/idea from the app (oldest queued first)
+    import glob
+    q = []
+    for f in glob.glob('stories/*.json'):
+        try: s = json.load(open(f))
+        except Exception: continue
+        if s.get('status') == 'queued' and s.get('fails', 0) < 3: q.append((s.get('created', ''), s.get('id') or f[8:-5]))
+    if q:
+        sid = sorted(q)[0][1]; print('creator story due', sid)
+        with open(os.environ.get('GITHUB_OUTPUT', '/dev/null'), 'a') as o: o.write('kind=story\nslot=0\nkey=story:%s\nstory=%s\ntoday=%s\npublish=\n' % (sid, sid, today))
+    else: print('nothing due', today, mins)

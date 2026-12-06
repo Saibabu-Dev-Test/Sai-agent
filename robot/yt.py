@@ -47,6 +47,10 @@ def llm(prompt):
     raise RuntimeError('no AI text')
 
 def plan():
+    st = story()
+    if st:
+        code, lang, voice = next((x for x in LANGS if x[0] == st.get('lang', 'te')), LANGS[0])
+        return 0, code, lang, voice, st, (re.sub(r'[^\w ]', '', st.get('title', '')).strip() or 'Story')[:40]
     t = time.gmtime(); day = int((time.time() - 1796495400) // 86400)  # day 0 = 2026-12-06 IST
     slot = int(os.environ['SLOT']) if os.environ.get('SLOT', '').strip() else {3: 0, 6: 1, 9: 2, 12: 3, 15: 4}.get(t.tm_hour, 0)
     code, lang, voice = LANGS[(day + slot) % len(LANGS)]
@@ -71,6 +75,7 @@ def plan():
     return slot, code, lang, voice, subj, tag
 
 def script(subj, lang):
+    if isinstance(subj, dict): return story_short(subj, lang)
     era = ('Visuals MUST look like ancient India of that epic era: authentic traditional clothing (dhoti, angavastram, silk saree, uttariya), gold temple jewellery, crowns (kireetam), bows and arrows, chariots, palaces and ashrams of carved stone and wood, forests, rivers; NO modern clothes, buildings, vehicles, guns or gadgets. Each image prompt must say this explicitly. '
            if re.search(r'Ramayan|Mahabhar|Gita', subj) else 'Images must show the topic realistically in its real setting. ')
     p = (era + '%s\nWrite a YouTube Short in %s. Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, natural everyday spoken style like a real person telling a friend, short sentences, for stories include 1-2 short character lines in double quotes, no emojis",'
@@ -285,7 +290,36 @@ def upload(path, j, code, tag):
         headers={'Authorization': 'Bearer ' + at, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'video/mp4', 'X-Upload-Content-Length': str(len(vid))})
     loc = urllib.request.urlopen(req, timeout=60).headers['Location']
     with urllib.request.urlopen(urllib.request.Request(loc, data=vid, method='PUT', headers={'Authorization': 'Bearer ' + at, 'Content-Type': 'video/mp4'}), timeout=600) as r:
-        return json.loads(r.read())['id']
+        vid_id = json.loads(r.read())['id']
+    try:  # full script, so the app can open it when the video is tapped
+        txt = j.get('narration') or '\n\n'.join(x.get('text', '') for x in j.get('sections') or [])
+        json.dump({'vid': vid_id, 'url': 'https://youtu.be/' + vid_id, 'title': T(code), 'lang': code, 'tag': tag, 'script': txt,
+                   'story': os.environ.get('STORY_ID', ''), 'time': time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 19800))},
+                  open('/tmp/script.json', 'w'), ensure_ascii=False)
+    except Exception as e: print('script save skipped', e)
+    return vid_id
+
+def story():
+    # the creator's own story / idea written in the Sai Agent app (stories/<id>.json on the state branch)
+    f = os.environ.get('STORY_FILE')
+    return json.load(open(f)) if f and os.path.exists(f) else None
+
+def story_short(st, lang):
+    text = re.sub(r'\s+', ' ', st.get('text', '')).strip(); words = text.split()
+    if st.get('mode') == 'idea' or len(words) < 40:
+        return script("The creator's own story idea (title: %s): %s. Turn this idea into a short spoken story. Keep the creator's idea, characters, place and ending exactly; do not change the story." % (st.get('title', ''), text), lang)
+    if len(words) > 330:  # Shorts max ~3 min
+        cut = ' '.join(words[:330]); m = re.search(r'^(.*[.!?\u0964])', cut, re.S); text = m.group(1) if m else cut
+    p = ("This is the creator's own story, read exactly as the narration of a YouTube Short in %s:\n<<<%s>>>\nCreator title: %s\nReply ONLY JSON: {\"scenes\": [\"4 vivid English image prompts in story order, cinematic 3D animated movie style, each one moment of THIS story with a clear action, no text\"],"
+         " \"motions\": [\"4 short English motion prompts, one per scene\"], \"hook\": \"2-4 BIG English words that make people stop scrolling\", \"titles\": {%s}, \"description\": \"3-4 lines in English, first person as the creator (I wrote this story...), no clickbait\","
+         " \"tags\": [\"25 YouTube tags that match this story, English and %s\"], \"hashtags\": [\"8 hashtags without # that match this story\"]}" %
+         (lang, text, st.get('title', ''), ', '.join('"%s": "the creator title in %s"' % (c, l) for c, l in LOC), lang))
+    for _ in range(3):
+        try:
+            j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
+            if j.get('scenes'): j['narration'] = text; return j
+        except Exception as e: print('story meta retry', e)
+    raise RuntimeError('story script failed')
 
 def token():
     form = urllib.parse.urlencode({'client_id': os.environ['YT_CLIENT_ID'].strip(), 'client_secret': os.environ['YT_CLIENT_SECRET'].strip(),
@@ -343,7 +377,7 @@ if __name__ == '__main__':
         except Exception as e: print('animation skipped', i, e); break
     try:  # big hook text on the first 2.5 seconds (Shorts feed shows the first frame)
         from thumb import make_hook_png
-        os.environ['HOOK_PNG'] = make_hook_png(j.get('hook') or subj.split(':')[0], re.sub(r'\s*#\w+', '', (j.get('titles') or {}).get(code, '')), code)
+        os.environ['HOOK_PNG'] = make_hook_png(j.get('hook') or str(tag), re.sub(r'\s*#\w+', '', (j.get('titles') or {}).get(code, '')), code)
     except Exception as e: print('hook text skipped', e)
     path = animate(imgs, audio, clips); print('video', dur(path), 's,', len(clips), 'animated scenes')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
