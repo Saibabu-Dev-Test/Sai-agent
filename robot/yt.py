@@ -75,7 +75,7 @@ def script(subj, lang):
            if re.search(r'Ramayan|Mahabhar|Gita', subj) else 'Images must show the topic realistically in its real setting. ')
     p = (era + '%s\nWrite a YouTube Short in %s. Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, natural everyday spoken style like a real person telling a friend, short sentences, for stories include 1-2 short character lines in double quotes, no emojis",'
          ' "scenes": ["4 vivid English image prompts, cinematic 3D animated movie style (like a high quality animated film), each one moment of the story with a clear action to animate, no text, no real people faces"],'
-         ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "titles": {%s}, "description": "2 lines in English", "tags": ["12 high-search viral YouTube tags for this topic, mix of English and %s words"], "hashtags": ["3 viral hashtags without #"]}' %
+         ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "titles": {%s}, "description": "2 lines in English", "tags": ["25 high-search viral YouTube tags for this topic, mix of English and %s words"], "hashtags": ["10 viral trending hashtags without #, topic + language + India"]}' %
          (subj, lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC), lang))
     for _ in range(3):
         try:
@@ -260,8 +260,19 @@ def upload(path, j, code, tag):
     tt = j.get('titles') or {}
     sx = '' if os.environ.get('LONG') else ' #Shorts'
     def T(c): return ((tt.get(c) or tt.get('en') or tag).strip()[:88] + sx)[:100]
-    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + sx.strip() + ' #' + ' #'.join(tag.split() + [re.sub(r'\W', '', h) for h in (j.get('hashtags') or [])[:3]])
-    meta = {'snippet': {'title': T(code), 'description': desc[:4900], 'tags': (j.get('tags') or [])[:15] + tag.split() + ([] if sx == '' else ['shorts']),
+    # Viral hashtags: up to 15 relevant ones (YouTube ignores ALL hashtags if a video has more than 60; first 3 show above the title)
+    lang = {'te': 'telugu', 'hi': 'hindi', 'ta': 'tamil', 'kn': 'kannada', 'ml': 'malayalam', 'en': 'english'}.get(code, 'telugu')
+    base = ['Shorts', 'viral', 'trending'] if sx else ['viral', 'trending', 'story']
+    base += [lang, lang + 'stories', lang + 'news' if 'news' in tag.lower() else lang + 'story', 'India']
+    hs, seen = [], set()
+    for h in [re.sub(r'\W', '', x) for x in (j.get('hashtags') or []) + tag.split() + base]:
+        if h and h.lower() not in seen and len(hs) < 15: seen.add(h.lower()); hs.append(h)
+    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + ' '.join('#' + h for h in hs)
+    tags, n = [], 0  # tags box: max 500 characters
+    for t in (j.get('tags') or []) + tag.split() + hs:
+        t = str(t).strip().lstrip('#')
+        if t and t.lower() not in [x.lower() for x in tags] and n + len(t) + 3 < 480: tags.append(t); n += len(t) + 3
+    meta = {'snippet': {'title': T(code), 'description': desc[:4900], 'tags': tags,
                         'categoryId': '27', 'defaultLanguage': code, 'defaultAudioLanguage': code},
             'status': publish_status(),
             'localizations': {c: {'title': T(c), 'description': desc[:4900]} for c, _ in LOC if tt.get(c)}}

@@ -32,7 +32,7 @@ def story(kind, day, lang, series):
     p = ('%s %s\nLanguage of narration: %s. Reply ONLY JSON: {"title_en": "catchy English title, max 55 chars", "genre": "genre", "series_title": "series name (same as before if continuing)",'
          ' "characters": "names + one-line look of each main character (keep the same every episode)", "thumb_text": "2-4 BIG English words", '
          '"thumb_prompt": "English prompt: dramatic close-up of the main character, %s, bright colors, no text", "outline": ["7 short English scene points in order"],'
-         ' "titles": {%s}, "description": "4 lines in English", "tags": ["15 viral YouTube tags, English and %s"], "hashtags": ["3 hashtags without #"], "recap": "3-sentence English summary of everything that happened so far, for the next episode"}'
+         ' "titles": {%s}, "description": "4 lines in English", "tags": ["25 viral YouTube tags, English and %s"], "hashtags": ["10 viral trending hashtags without #"], "recap": "3-sentence English summary of everything that happened so far, for the next episode"}'
          % (head, RULES, lang, STYLE, ', '.join('"%s": "catchy title in %s"' % (c, l) for c, l in LOC), lang))
     j = None
     for _ in range(4):

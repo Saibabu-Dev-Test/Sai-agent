@@ -45,7 +45,7 @@ def script(name, subj, lang):
     p = ('%s\nPlan a 10 minute YouTube video in %s. Reply ONLY JSON: {"title_en": "catchy English title, max 60 chars", "thumb_text": "2-4 BIG curiosity-making English words for the thumbnail, e.g. NOBODY KNOWS THIS",'
          ' "outline": ["8 short English points, one per part of the video, in order"],'
          ' "thumb_prompt": "English image prompt for a viral YouTube thumbnail: one bold subject close-up, shocked or curious expression or striking object, bright saturated colors, high contrast, simple background, no text",'
-         ' "titles": {%s}, "description": "4 lines in English", "tags": ["15 high-search viral YouTube tags, mix of English and %s words"], "hashtags": ["3 viral hashtags without #"]}' %
+         ' "titles": {%s}, "description": "4 lines in English", "tags": ["25 high-search viral YouTube tags, mix of English and %s words"], "hashtags": ["10 viral trending hashtags without #"]}' %
          (subj, lang, ', '.join('"%s": "catchy title in %s"' % (c, l) for c, l in LOC), lang))
     j = None
     for _ in range(4):
