@@ -3,7 +3,7 @@ retry with backoff + provider fallback chains for every step, so one dead free s
   text : Groq -> Gemini -> OpenRouter :free -> HF router -> Pollinations (POST, gen, GET)
   image: (caller's Pollinations try) -> Pollinations turbo -> HF FLUX Space -> AI Horde -> Wikimedia Commons photo -> own art card
   voice: edge-tts -> gTTS -> espeak-ng
-  video: fancy ffmpeg build -> simple slideshow (Ken Burns-free, always works)
+  video: still pictures (fitted, no zoom) + crossfades -> simple still slideshow (always works)
   upload: retry transient errors; quota/login errors -> clear REASON line (save_state writes it to reasons.json)
 A provider that answers 401/402/403/410 is marked dead for the rest of this run (no time wasted on it again).
 Self-test (no network, no upload): python heal.py --selftest"""
@@ -107,25 +107,39 @@ def text(prompt, timeout=150):
         return chain([s for s in steps if s[0].startswith('pollinations')], 'text (last try)')
 
 # ---------------- images ----------------
-def _save_img(b, f, w, h):
+def _save_img(b, f, w, h, minpx=0):
+    """Keep the WHOLE picture at its own (high) resolution - no crop; the video builder fits it into the frame.
+    Pictures smaller than minpx on the short side are refused (they would look blurry)."""
     if not b or len(b) < 5000: raise RuntimeError('image too small')
     open(f + '.src', 'wb').write(b)
-    subprocess.run(['ffmpeg', '-y', '-i', f + '.src', '-vf', 'scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d' % (w, h, w, h), '-q:v', '2', f], check=True, capture_output=True)
+    from PIL import Image
+    im = Image.open(f + '.src'); im.load(); im = im.convert('RGB')
+    if minpx and min(im.size) < minpx: raise RuntimeError('picture only %dx%d (blurry)' % im.size)
+    big = max(w, h) * 4 // 3
+    if max(im.size) > big: k = big / max(im.size); im = im.resize((int(im.width * k), int(im.height * k)), Image.LANCZOS)
+    im.save(f, quality=95, subsampling=0)
     return f
 
 def _pol(prompt, f, w, h, model):
-    u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt[:700]) + '?width=%d&height=%d&nologo=true&model=%s&seed=%d' % (w, h + 64, model, random.randint(1, 10**6))
-    b = http(u, timeout=150, raw=True)
+    u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt[:700]) + '?width=%d&height=%d&nologo=true&enhance=true&model=%s&seed=%d' % (w, h + 64, model, random.randint(1, 10**6))
+    b = http(u, timeout=180, raw=True)
     if len(b) < 5000: raise RuntimeError('image too small')
-    open(f + '.raw', 'wb').write(b)  # cut the bottom strip (free service mark)
-    subprocess.run(['ffmpeg', '-y', '-i', f + '.raw', '-vf', 'crop=iw:ih*%d/%d:0:0,scale=%d:%d' % (h, h + 64, w, h), '-q:v', '2', f], check=True, capture_output=True)
-    return f
+    open(f + '.raw', 'wb').write(b)
+    return crop_mark(f + '.raw', f, h)
+
+def crop_mark(src, dst, h):
+    """Cut the bottom 64/(h+64) strip (where a free service may put its mark); keep full resolution, no stretching."""
+    from PIL import Image
+    im = Image.open(src); im.load(); im = im.convert('RGB')
+    im = im.crop((0, 0, im.width, int(im.height * h / (h + 64))))
+    im.save(dst, quality=95, subsampling=0); return dst
 
 def _hf_space(prompt, f, w, h):
     tok = env('HF_TOKEN'); hd = {'Content-Type': 'application/json'}
     if tok: hd['Authorization'] = 'Bearer ' + tok
     base = 'https://black-forest-labs-flux-1-schnell.hf.space/gradio_api'
-    eid = json.loads(http(base + '/call/infer', json.dumps({'data': [prompt[:600], 0, True, min(1024, w - w % 16), min(1024, h - h % 16), 4]}).encode(), hd, 60))['event_id']
+    k = min(1.0, 1440 / max(w, h)); sw, sh = int(w * k) // 16 * 16, int(h * k) // 16 * 16  # same shape as the video, up to 1440 px
+    eid = json.loads(http(base + '/call/infer', json.dumps({'data': [prompt[:600], 0, True, sw, sh, 4]}).encode(), hd, 60))['event_id']
     txt = http(base + '/call/infer/' + eid, None, hd, 180)
     ev = re.findall(r'event: (\w+)\ndata: (.*)', txt)
     if not ev or ev[-1][0] != 'complete': raise RuntimeError('HF space: ' + (ev[-1][1][:80] if ev else txt[:80]))
@@ -157,13 +171,13 @@ def _commons(prompt, f, w, h):
     """Real free-licence photo from Wikimedia Commons matching the main words of the prompt."""
     words = [x for x in re.findall(r'[A-Za-z]{4,}', prompt) if x.lower() not in {'cinematic', 'highly', 'detailed', 'vibrant', 'realistic', 'photo', 'style', 'vertical', 'image', 'scene', 'animated', 'movie', 'with', 'that', 'this', 'from', 'into', 'their', 'text', 'light', 'lighting', 'colors', 'colours', 'shot', 'close'}][:4]
     if not words: raise RuntimeError('no words')
-    api = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|mime&iiurlwidth=%d&gsrsearch=' % max(w, h)
+    api = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|mime&iiurlwidth=%d&gsrsearch=' % max(w, h, 1920)
     for q in (' '.join(words), ' '.join(words[:2])):
         pages = (json.loads(http(api + urllib.parse.quote('filetype:bitmap ' + q), timeout=30)).get('query') or {}).get('pages') or {}
         for p in sorted(pages.values(), key=lambda x: x.get('index', 99)):
             ii = (p.get('imageinfo') or [{}])[0]
             if ii.get('mime') in ('image/jpeg', 'image/png') and ii.get('thumburl'):
-                try: return _save_img(http(ii['thumburl'], timeout=60, raw=True), f, w, h)
+                try: return _save_img(http(ii['thumburl'], timeout=90, raw=True), f, w, h, 600)
                 except Exception as e: say('commons image skip', str(e)[:80])
     raise RuntimeError('no commons photo')
 
@@ -201,27 +215,28 @@ def _dur(f):
     try: return float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], capture_output=True, text=True).stdout.strip())
     except Exception: return 0.0
 
-def slideshow(imgs, audio, out, w=1920, h=1080, fps=25):
-    """Last-resort video: plain picture slideshow + voice. Very simple ffmpeg, so it nearly always works."""
-    imgs = [x for x in imgs if x and os.path.exists(x)]
+def slideshow(imgs, audio, out, w=1920, h=1080, fps=30, max_total=None):
+    """Last-resort video: still pictures (fitted inside the frame, NO zoom, no transitions) + voice. Very simple ffmpeg, so it nearly always works."""
+    imgs = [x for x in imgs if x and os.path.exists(x) and not x.endswith('.mp4')]
     if not imgs: imgs = [art_card('/tmp/heal_card.jpg', w, h)]
-    total = max(_dur(audio), 3.0) + 0.5; seg = total / len(imgs)
-    lst = '/tmp/heal_list.txt'
+    total = max(_dur(audio), 3.0) + 0.8
+    if max_total: total = min(total, max_total)
+    seg = total / len(imgs); lst = '/tmp/heal_list.txt'
+    fr = [frame(x, '/tmp/heal_f%d.jpg' % i, w, h) for i, x in enumerate(imgs)]
     with open(lst, 'w') as fh:
-        for x in imgs: fh.write("file '%s'\nduration %.3f\n" % (x, seg))
-        fh.write("file '%s'\n" % imgs[-1])
-    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-i', audio, '-vf',
-                    'scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d,format=yuv420p' % (w, h, w, h, fps),
-                    '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-c:a', 'aac', '-b:a', '128k', '-shortest', out], check=True, capture_output=True)
-    say('simple slideshow video made (fancy build failed)'); return out
+        for x in fr: fh.write("file '%s'\nduration %.3f\n" % (x, seg))
+        fh.write("file '%s'\n" % fr[-1])
+    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-i', audio, '-vf', 'fps=%d,setsar=1,scale=out_range=tv,format=yuv420p' % fps,
+                    '-map', '0:v', '-map', '1:a'] + enc(fps) + AENC + ['-t', '%.3f' % total, '-movflags', '+faststart', out], check=True, capture_output=True)
+    say('simple still slideshow made'); return out
 
-def video(build_fn, imgs, audio, out, w, h, fps):
+def video(build_fn, imgs, audio, out, w, h, fps=30, max_total=None):
     """Try the fancy build; if ffmpeg breaks, make a simple slideshow so a video always gets made."""
     try: return build_fn()
     except Exception as e:
         err = getattr(e, 'stderr', b'') or b''
         say('video build failed:', str(e)[:150], (err[-300:].decode('utf-8', 'replace') if isinstance(err, bytes) else str(err)[-300:]))
-        return slideshow(imgs, audio, out, w, h, fps)
+        return slideshow(imgs, audio, out, w, h, fps, max_total)
 
 
 # ---------------- real photos (people = ORIGINAL photos only, never AI faces) ----------------
@@ -232,7 +247,7 @@ def _strip(h): return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', h or '')).strip
 def commons_info(file_title):
     """Author + licence of a Commons file, for the credit line."""
     try:
-        j = json.loads(http('https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=1600&titles=' + urllib.parse.quote(file_title), timeout=30))
+        j = json.loads(http('https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=2000&titles=' + urllib.parse.quote(file_title), timeout=30))
         ii = list(j['query']['pages'].values())[0]['imageinfo'][0]; md = ii.get('extmetadata') or {}
         lic = _strip((md.get('LicenseShortName') or {}).get('value', ''))
         return {'url': ii.get('thumburl') or ii.get('url'), 'mime': ii.get('mime'), 'license': lic,
@@ -265,9 +280,9 @@ def wiki_topic(q, lang=None):
 def real_photos(name, n, w, h, prefix='/tmp/real', lead_file=None, extra_urls=()):
     """Up to n real photos: Wikipedia lead photo, then more Commons photos of the same name, then news pictures (credited)."""
     out, seen = [], set()
-    def take(url, credit):
+    def take(url, credit, minpx=480):
         f = '%s%d.jpg' % (prefix, len(out))
-        try: _save_img(http(url, timeout=60, raw=True), f, w, h); out.append(f); CREDITS.append(credit); return True
+        try: _save_img(http(url, timeout=90, raw=True), f, w, h, minpx); out.append(f); CREDITS.append(credit); return True
         except Exception as e: say('photo skip', str(e)[:80]); return False
     files = ['File:' + lead_file] if lead_file else []
     try:
@@ -279,24 +294,24 @@ def real_photos(name, n, w, h, prefix='/tmp/real', lead_file=None, extra_urls=()
         if ft in seen or re.search(r'logo|signature|flag|map|\.svg|\.pdf', ft, re.I): continue
         seen.add(ft); info = commons_info(ft)
         if info and info['free'] and info['url'] and info['mime'] in ('image/jpeg', 'image/png'):
-            take(info['url'], '%s by %s (%s), via Wikimedia Commons' % (ft.replace('File:', ''), info['author'], info['license'] or 'free licence'))
+            take(info['url'], '%s by %s (%s), via Wikimedia Commons' % (ft.replace('File:', ''), info['author'], info['license'] or 'free licence'), 600)
     for u, src in extra_urls:
         if len(out) >= n: break
-        if u and u not in seen: seen.add(u); take(u, 'News photo: %s' % (src or 'news source'))
+        if u and u not in seen: seen.add(u); take(u, 'News photo: %s' % (src or 'news source'), 400)
     return out
 
-def text_card(lines, f, w, h, code='te', zoom_seed=None):
+def text_card(lines, f, w, h, code='te', seed=None):
     """Local picture: colour background + big text (a fact of the story). Needs no internet."""
     from PIL import Image, ImageDraw, ImageFilter
-    random.seed(zoom_seed)
+    random.seed(seed)
     c1 = tuple(random.randint(10, 90) for _ in range(3)); c2 = tuple(random.randint(90, 200) for _ in range(3))
     im = Image.new('RGB', (w, h), c1); d = ImageDraw.Draw(im)
     for y in range(h): d.line([(0, y), (w, y)], fill=tuple(int(c1[i] + (c2[i] - c1[i]) * y / h) for i in range(3)))
     try:
         from thumb import local_font, wrap
-        size = max(28, int(min(w, h) / 12)); fnt = local_font(code, size)
+        size = max(28, int(min(w, h) / 11)); fnt = local_font(code, size)
     except Exception:
-        from PIL import ImageFont; size = max(28, int(min(w, h) / 12)); fnt = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', size)
+        from PIL import ImageFont; size = max(28, int(min(w, h) / 11)); fnt = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', size)
         def wrap(dd, t, ff, mw):
             ls, cur = [], ''
             for x in t.split():
@@ -309,22 +324,74 @@ def text_card(lines, f, w, h, code='te', zoom_seed=None):
     ls = ls[:7]; y = (h - len(ls) * size * 1.3) / 2
     for l in ls:
         x = (w - d.textlength(l, font=fnt)) / 2
-        d.text((x + 3, y + 3), l, font=fnt, fill=(0, 0, 0)); d.text((x, y), l, font=fnt, fill=(255, 255, 255)); y += size * 1.3
-    im.save(f, quality=92); return f
+        d.text((x, y), l, font=fnt, fill=(255, 255, 255), stroke_width=max(3, size // 14), stroke_fill=(0, 0, 0)); y += size * 1.3
+    im.save(f, quality=95, subsampling=0); return f
 
-def kenburns(imgs, audio, out, w=1920, h=1080, fps=25):
-    """Slow zoom/pan on each picture (no xfade, no overlay) + voice, always yuv420p."""
-    total = max(_dur(audio), 3.0) + 0.8; n = len(imgs); seg = total / n; fr = max(2, int(seg * fps)); parts = []
-    for i, f in enumerate(imgs):
-        o = '/tmp/kb%d.mp4' % i
-        z = ["z='min(zoom+0.0008,1.18)'", "z='max(1.18-0.0008*on,1)'"][i % 2]
-        subprocess.run(['ffmpeg', '-y', '-loop', '1', '-i', f, '-vf', 'scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,zoompan=%s:x=\'iw/2-(iw/zoom/2)\':y=\'ih/2-(ih/zoom/2)\':d=%d:s=%dx%d:fps=%d,format=yuv420p' % (w * 2, h * 2, w * 2, h * 2, z, fr, w, h, fps),
-                        '-frames:v', str(fr), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', o], check=True, capture_output=True)
-        parts.append(o)
-    open('/tmp/kb.txt', 'w').write(''.join("file '%s'\n" % p for p in parts))
-    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/kb.txt', '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
-                    '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-color_range', 'tv', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', out], check=True, capture_output=True)
-    return out
+# ---------------- clear still-picture video (NO zoom / pan: pictures stay still and fully visible) ----------------
+# Quality: x264 high profile, yuv420p, CRF 19, preset medium (VIDEO_PRESET / VIDEO_CRF env to change), AAC 192k, +faststart.
+CRF = os.environ.get('VIDEO_CRF', '19'); PRESET = os.environ.get('VIDEO_PRESET', 'medium')
+MAX_UP = 2.0  # never blow a small picture up more than 2x (no blurry stretching); the rest of the frame = blurred copy
+
+def enc(fps):
+    return ['-c:v', 'libx264', '-preset', PRESET, '-crf', CRF, '-maxrate', '20M', '-bufsize', '40M', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
+            '-color_range', 'tv', '-g', str(fps * 2), '-r', str(fps)]
+
+AENC = ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000']
+
+def frame(src, dst, w, h):
+    """Whole picture fitted INSIDE the w x h frame (nothing cut off), centred on a soft blurred + darkened copy of itself.
+    Lanczos resize; upscale only as far as needed (max 2x). Picture that already has the frame's shape fills it edge to edge."""
+    from PIL import Image, ImageFilter, ImageEnhance
+    im = Image.open(src); im.load(); im = im.convert('RGB')
+    iw, ih = im.size; s = min(w / iw, h / ih)
+    if iw * s >= w - 12 and ih * s >= h - 12:  # same shape (AI pictures made for this frame) -> full frame, no bars
+        out = im.resize((w, h), Image.LANCZOS)
+    else:
+        s = min(s, MAX_UP); fw, fh = max(2, int(round(iw * s))), max(2, int(round(ih * s)))
+        c = max(w / iw, h / ih); bg = im.resize((max(w, int(iw * c) + 1), max(h, int(ih * c) + 1)), Image.BILINEAR)
+        bx, by = (bg.width - w) // 2, (bg.height - h) // 2; bg = bg.crop((bx, by, bx + w, by + h))
+        bg = bg.resize((w // 8, h // 8), Image.BILINEAR).filter(ImageFilter.GaussianBlur(6)).resize((w, h), Image.BICUBIC)
+        out = ImageEnhance.Brightness(bg).enhance(0.55)
+        out.paste(im.resize((fw, fh), Image.LANCZOS), ((w - fw) // 2, (h - fh) // 2))
+    out.save(dst, quality=95, subsampling=0); return dst
+
+def _clip_seg(clip, dst, w, h, fps, L):
+    """AI-animated clip (real motion, not a zoom): fitted inside the frame on its own blurred copy, ping-pong looped to L seconds."""
+    fc = ('[0:v]fps=%d,setsar=1,split=2[c][f];[c]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,boxblur=30:2,eq=brightness=-0.18[bg];'
+          '[f]scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,split[a][b];[b]reverse[r];'
+          '[a][r]concat=n=2:v=1,loop=-1:size=32767,trim=duration=%.3f,setpts=PTS-STARTPTS,format=yuv420p[v]' % (fps, w, h, w, h, w, h, L))
+    subprocess.run(['ffmpeg', '-y', '-i', clip, '-filter_complex', fc, '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', dst],
+                   check=True, capture_output=True)
+    return dst
+
+def render(items, audio, out, w, h, fps=30, hook=None, fade=0.6, tail=0.8, max_total=None, prefix='/tmp/rf'):
+    """Pictures shown still (no Ken Burns / zoompan), simple crossfade between them, voice on top.
+    items: picture paths, or .mp4 AI clips (real animation) - both fitted inside the frame. Always yuv420p (phones play it)."""
+    items = [x for x in items if x and os.path.exists(x)]
+    if not items: items = [art_card(prefix + '_card.jpg', w, h)]
+    total = max(_dur(audio), 3.0) + tail
+    if max_total: total = min(total, max_total)
+    while len(items) > 1 and (total + fade * (len(items) - 1)) / len(items) < 2.5: items = items[:-1]  # every picture at least ~2.5 s
+    n = len(items); L = (total + fade * (n - 1)) / n
+    ins, frames = [], []
+    for i, f in enumerate(items):
+        if f.endswith('.mp4'):
+            ins += ['-i', _clip_seg(f, '%s_c%d.mp4' % (prefix, i), w, h, fps, L)]
+        else:
+            fr = frame(f, '%s%d.jpg' % (prefix, i), w, h); frames.append(fr)
+            ins += ['-i', fr]
+    nf = int(round(L * fps))  # a still picture is decoded ONCE and its frame repeated (fast, low memory)
+    fc = ''.join(('[%d:v]settb=AVTB,fps=%d,setsar=1,scale=out_range=tv,format=yuv420p[s%d];' % (i, fps, i)) if items[i].endswith('.mp4') else
+                 ('[%d:v]setsar=1,scale=out_range=tv,format=yuv420p,loop=loop=%d:size=1:start=0,setpts=N/%d/TB,fps=%d[s%d];' % (i, nf - 1, fps, fps, i)) for i in range(n)); last = 's0'
+    for i in range(1, n):
+        fc += '[%s][s%d]xfade=transition=fade:duration=%.2f:offset=%.3f[x%d];' % (last, i, fade, i * (L - fade), i); last = 'x%d' % i
+    args = ['ffmpeg', '-y'] + ins + ['-i', audio]
+    if hook and os.path.exists(hook):
+        args += ['-i', hook]; fc += "[%s][%d:v]overlay=0:0:enable='lt(t,2.5)'[hk];" % (last, n + 1); last = 'hk'
+    fc += '[%s]format=yuv420p[fin]' % last
+    args += ['-filter_complex', fc, '-map', '[fin]', '-map', '%d:a' % n] + enc(fps) + AENC + ['-t', '%.3f' % total, '-movflags', '+faststart', out]
+    subprocess.run(args, check=True, capture_output=True)
+    say('still video made: %d pictures, %.1fs each, %.1fs, %dx%d' % (n, L, total, w, h)); return out
 
 # ---------------- video health check (never upload a black / unplayable video) ----------------
 def probe(path):
@@ -343,29 +410,41 @@ def black_ratio(path, samples=24):
     if not ys: return 1.0
     return sum(1 for y in ys if y < 24) / len(ys)
 
-def video_ok(path):
+def video_ok(path, min_dur=0, max_dur=0, size=None):
     p = probe(path); v = p['video']
     if not v: return False, 'no video stream'
     if not p['audio']: return False, 'no audio'
     if v.get('pix_fmt') != 'yuv420p': return False, 'pix_fmt %s (%s) - phones/YouTube show black' % (v.get('pix_fmt'), v.get('profile'))
+    if min_dur and p['dur'] < min_dur: return False, 'length %.1fs is under the %ds minimum' % (p['dur'], min_dur)
+    if max_dur and p['dur'] > max_dur: return False, 'length %.1fs is over the %ds maximum' % (p['dur'], max_dur)
+    if size and (v.get('width'), v.get('height')) != tuple(size): return False, 'size %sx%s, wanted %dx%d' % (v.get('width'), v.get('height'), size[0], size[1])
     br = black_ratio(path)
     if br > 0.4: return False, '%d%% of frames are black' % int(br * 100)
     return True, 'ok (%.0fs, yuv420p, %d%% black)' % (p['dur'], int(br * 100))
 
 def to_420(path):
     tmp = path + '.420.mp4'
-    subprocess.run(['ffmpeg', '-y', '-i', path, '-vf', 'scale=out_range=tv,format=yuv420p', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-color_range', 'tv',
-                    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-c:a', 'copy', '-movflags', '+faststart', tmp], check=True, capture_output=True)
+    subprocess.run(['ffmpeg', '-y', '-i', path, '-vf', 'scale=out_range=tv,format=yuv420p'] + enc(30) + ['-c:a', 'copy', '-movflags', '+faststart', tmp], check=True, capture_output=True)
     os.replace(tmp, path); return path
 
-def ensure_video(path, imgs, audio, w, h, fps=25, topic='', facts=(), code='te', people=False):
+def ensure_video(path, imgs, audio, w, h, fps=30, topic='', facts=(), code='te', people=False, min_dur=0, max_dur=0):
     """Hard check before upload. Wrong pixel format -> re-encode. Black -> rebuild with fallback visuals:
-    real photos -> generated (never for real people) -> local text/colour cards, with Ken Burns motion."""
-    ok, why = video_ok(path)
+    real photos -> generated (never for real people) -> local text/colour cards, shown still (no zoom).
+    Shorts: min_dur=120 / max_dur=178 - a Short outside that length is NOT uploaded."""
+    chk = lambda: video_ok(path, min_dur, max_dur, (w, h))
+    ok, why = chk()
     if ok: say('video check', why); return path
     say('video check FAILED:', why)
-    if why.startswith('pix_fmt'):
-        to_420(path); ok, why2 = video_ok(path)
+    if why.startswith('length'):
+        a = _dur(audio)
+        if (not min_dur or a + 0.5 >= min_dur) and (not max_dur or a <= max_dur - 1):  # voice is fine, the picture track was cut -> rebuild
+            slideshow(imgs, audio, path, w, h, fps, max_dur - 1 if max_dur else None); ok, why = chk()
+            if ok: reason('length-fixed', 'video length was wrong; rebuilt as still slideshow'); return path
+        reason('length', 'video %s (voice %.0fs) - NOT uploaded' % (why, a)); raise SystemExit(6)
+    if why.startswith('pix_fmt') or why.startswith('size'):
+        if why.startswith('size'): slideshow(imgs, audio, path, w, h, fps, max_dur - 1 if max_dur else None)
+        else: to_420(path)
+        ok, why2 = chk()
         if ok: say('fixed by re-encode to yuv420p:', why2); return path
         why = why2
     good = [f for f in imgs if f and os.path.exists(f) and _img_bright(f) >= 24]
@@ -379,8 +458,8 @@ def ensure_video(path, imgs, audio, w, h, fps=25, topic='', facts=(), code='te',
     k = 0
     while len(good) < need:
         good.append(text_card([(list(facts) or [topic or ''])[k % max(1, len(facts))]], '/tmp/fbcard%d.jpg' % k, w, h, code, k)); k += 1
-    kenburns(good, audio, path, w, h, fps)
-    ok, why3 = video_ok(path)
+    slideshow(good, audio, path, w, h, fps, max_dur - 1 if max_dur else None)
+    ok, why3 = chk()
     if ok: reason('black-fixed', 'video was bad (%s); rebuilt with fallback pictures' % why); return path
     reason('black', 'video still bad after rebuild (%s) - NOT uploaded' % why3); raise SystemExit(5)
 
@@ -431,8 +510,11 @@ def selftest():
     w, h = 640, 360
     a = art_card('/tmp/st_a.jpg', w, h); b = art_card('/tmp/st_b.jpg', w, h)
     subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=4', '-ar', '24000', '/tmp/st_voice.mp3'], check=True, capture_output=True)
-    v = slideshow([a, b], '/tmp/st_voice.mp3', '/tmp/st_slide.mp4', w, h, 25)
+    v = slideshow([a, b], '/tmp/st_voice.mp3', '/tmp/st_slide.mp4', w, h, 30)
     assert _dur(v) > 3, 'slideshow too short'
+    r = render([a, b, a], '/tmp/st_voice.mp3', '/tmp/st_render.mp4', 360, 640, 30)
+    ok, why = video_ok(r, 3, 10, (360, 640)); assert ok, why
+    assert not video_ok(r, 120)[0], 'short-length check broken'
     assert classify('x\nREASON: auth | bad\n')[0] == 'auth'
     assert classify('Traceback (most recent call last):\nNameError: name x is not defined')[0] == 'code'
     print('heal selftest ok'); return True
