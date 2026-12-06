@@ -1,5 +1,6 @@
 name: youtube-auto
 # Self-healing: wakes every 15 min; makes the earliest video due today (IST) that is not done yet.
+# Starts 35-60 min early; YouTube publishes each video exactly at its time.
 # 7AM long | 9AM Ramayanam | 12PM India | 3PM + 6PM world | 7PM long | 8PM animated short film | 8:30PM series episode | 9PM Mahabharatam | 10PM Bhagavad Gita
 on:
   schedule: [{ cron: '*/15 * * * *' }]
@@ -30,6 +31,7 @@ jobs:
         env:
           SLOT: ${{ steps.due.outputs.slot }}
           FILM: ${{ steps.due.outputs.kind }}
+          PUBLISH_AT: ${{ steps.due.outputs.publish }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
