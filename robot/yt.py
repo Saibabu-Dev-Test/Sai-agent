@@ -29,6 +29,18 @@ def llm(prompt):
             t = get('https://api.groq.com/openai/v1/chat/completions', body, {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key, 'User-Agent': 'sai-agent'}, 120)
             return json.loads(t)['choices'][0]['message']['content']
         except Exception as e: print('groq fail', e)
+    for m in ('llama-3.3-70b-versatile', 'llama-3.1-8b-instant'):  # Groq smaller models have separate limits
+        if not key: break
+        try:
+            body = json.dumps({'model': m, 'messages': [{'role': 'user', 'content': prompt}]}).encode()
+            return json.loads(get('https://api.groq.com/openai/v1/chat/completions', body, {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key, 'User-Agent': 'sai-agent'}, 120))['choices'][0]['message']['content']
+        except Exception as e: print('groq', m, 'fail', e)
+    tok = re.sub(r'[^\x21-\x7e]', '', os.environ.get('HF_TOKEN', ''))
+    if tok:  # Hugging Face free router
+        try:
+            body = json.dumps({'model': 'meta-llama/Llama-3.3-70B-Instruct', 'messages': [{'role': 'user', 'content': prompt}]}).encode()
+            return json.loads(get('https://router.huggingface.co/v1/chat/completions', body, {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok, 'User-Agent': 'sai-agent'}, 150))['choices'][0]['message']['content']
+        except Exception as e: print('hf text fail', e)
     for i in range(3):  # free, no key
         try: return get('https://text.pollinations.ai/', json.dumps({'messages': [{'role': 'user', 'content': prompt}], 'model': 'openai'}).encode(), {'Content-Type': 'application/json', 'User-Agent': 'sai-agent'}, 180)
         except Exception as e: print('pollinations text fail', e); time.sleep(20)
@@ -78,7 +90,11 @@ def voice_mp3(text, voice, out='/tmp/voice.mp3'):
     try: return human_voice(text, voice, out)
     except Exception as e:
         print('human voice failed, simple voice used:', e)
-        import edge_tts; asyncio.run(edge_tts.Communicate(text, voice, rate='-3%').save(out)); return out
+        try:
+            import edge_tts; asyncio.run(edge_tts.Communicate(text, voice, rate='-3%').save(out)); return out
+        except Exception as e2:
+            print('edge voice down, Google free voice used:', e2)
+            from gtts import gTTS; gTTS(text, lang=voice[:2]).save(out); return out
 
 def human_voice(text, voice, out):
     """Human-like voice: sentence by sentence with natural pace and pitch changes, real pauses,
@@ -116,15 +132,33 @@ def clean(src, dst, w, h):
     subprocess.run(['ffmpeg', '-y', '-i', src, '-vf', 'crop=iw:ih*%d/%d:0:0,scale=%d:%d' % (h, h + 64, w, h), '-q:v', '2', dst], check=True, capture_output=True)
     return dst
 
+def backup_image(prompt, f, w, h):
+    """When the free picture service is out of limit: 1) Hugging Face free FLUX, 2) own-made art card. Never stops the video."""
+    tok = re.sub(r'[^\x21-\x7e]', '', os.environ.get('HF_TOKEN', ''))
+    if tok:
+        for m in ('black-forest-labs/FLUX.1-schnell', 'stabilityai/stable-diffusion-xl-base-1.0'):
+            try:
+                b = get('https://router.huggingface.co/hf-inference/models/' + m, json.dumps({'inputs': prompt, 'parameters': {'width': w - w % 16, 'height': h - h % 16}}).encode(),
+                        {'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json', 'Accept': 'image/jpeg', 'User-Agent': 'sai-agent'}, 120, raw=True)
+                if len(b) > 5000:
+                    open(f + '.hf', 'wb').write(b)
+                    subprocess.run(['ffmpeg', '-y', '-i', f + '.hf', '-vf', 'scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d' % (w, h, w, h), '-q:v', '2', f], check=True, capture_output=True)
+                    print('image from HF', m); return f
+            except Exception as e: print('hf image fail', m, str(e)[:120])
+    c = ['0x%06x' % random.randint(0, 0xffffff) for _ in range(3)]
+    subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'gradients=s=%dx%d:c0=%s:c1=%s:c2=%s:n=3:seed=%d' % (w, h, c[0], c[1], c[2], random.randint(1, 9999)),
+                    '-vf', 'noise=alls=8:allf=t', '-frames:v', '1', '-q:v', '2', f], check=True, capture_output=True)
+    print('own art card used'); return f
+
 def image(prompt, i):
-    for k in range(6):
+    for k in range(3):
         u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, vibrant, highly detailed, vertical') + '?width=720&height=1344&nologo=true&seed=%d' % random.randint(1, 10**6)
         try:
             b = get(u, timeout=150, raw=True)
             if len(b) > 5000: f = '/tmp/img%d.jpg' % i; open(f + '.raw', 'wb').write(b); return clean(f + '.raw', f, 720, 1280)
         except Exception as e: print('img wait', e)
         time.sleep(25)  # free tier: one image at a time
-    return None
+    return backup_image(prompt + ', cinematic, vibrant, highly detailed', '/tmp/img%d.jpg' % i, 720, 1280)
 
 def hf_clip(img, motion, i):
     """Real AI animation (free HF ZeroGPU, Wan 2.2 image->video). Needs HF_TOKEN for daily free GPU quota."""

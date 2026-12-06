@@ -70,14 +70,15 @@ def script(name, subj, lang):
     return j
 
 def image(prompt, f, w=1280, h=720):
-    for k in range(6):
+    for k in range(3):
         u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, highly detailed, 16:9') + '?width=%d&height=%d&nologo=true&seed=%d' % (w, h + 64, random.randint(1, 10**6))
         try:
             b = get(u, timeout=150, raw=True)
             if len(b) > 5000: open(f + '.raw', 'wb').write(b); return clean(f + '.raw', f, w, h)
         except Exception as e: print('img wait', e)
         time.sleep(25)
-    return None
+    from yt import backup_image
+    return backup_image(prompt + ', cinematic, highly detailed', f, w, h)
 
 def build(imgs, audio, clips, out='/tmp/long.mp4'):
     total = dur(audio) + 1.5; n = len(imgs); seg = total / n; fr = int(seg * 25)
