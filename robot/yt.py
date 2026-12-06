@@ -75,7 +75,7 @@ def script(subj, lang):
            if re.search(r'Ramayan|Mahabhar|Gita', subj) else 'Images must show the topic realistically in its real setting. ')
     p = (era + '%s\nWrite a YouTube Short in %s. Reply ONLY JSON: {"narration": "spoken script in %s, about 80 words, natural everyday spoken style like a real person telling a friend, short sentences, for stories include 1-2 short character lines in double quotes, no emojis",'
          ' "scenes": ["4 vivid English image prompts, cinematic 3D animated movie style (like a high quality animated film), each one moment of the story with a clear action to animate, no text, no real people faces"],'
-         ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "titles": {%s}, "description": "2 lines in English", "tags": ["25 high-search viral YouTube tags for this topic, mix of English and %s words"], "hashtags": ["10 viral trending hashtags without #, topic + language + India"]}' %
+         ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "titles": {%s}, "description": "3-4 lines in English, first person as the channel creator talking to viewers (e.g. In this video I tell...), natural and different every time, no clickbait, no ALL CAPS", "tags": ["25 high-search YouTube tags that match the topic for this topic, mix of English and %s words"], "hashtags": ["8 hashtags without # that exactly match this video topic (no generic ones like viral or trending)"]}' %
          (subj, lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC), lang))
     for _ in range(3):
         try:
@@ -260,14 +260,14 @@ def upload(path, j, code, tag):
     tt = j.get('titles') or {}
     sx = '' if os.environ.get('LONG') else ' #Shorts'
     def T(c): return ((tt.get(c) or tt.get('en') or tag).strip()[:88] + sx)[:100]
-    # Viral hashtags: up to 15 relevant ones (YouTube ignores ALL hashtags if a video has more than 60; first 3 show above the title)
+    # Hashtags: up to 10 that match the topic, no generic spam tags (YouTube ignores ALL hashtags if a video has more than 60; first 3 show above the title)
     lang = {'te': 'telugu', 'hi': 'hindi', 'ta': 'tamil', 'kn': 'kannada', 'ml': 'malayalam', 'en': 'english'}.get(code, 'telugu')
-    base = ['Shorts', 'viral', 'trending'] if sx else ['viral', 'trending', 'story']
+    base = ['Shorts'] if sx else []
     base += [lang, lang + 'stories', lang + 'news' if 'news' in tag.lower() else lang + 'story', 'India']
     hs, seen = [], set()
     for h in [re.sub(r'\W', '', x) for x in (j.get('hashtags') or []) + tag.split() + base]:
-        if h and h.lower() not in seen and len(hs) < 15: seen.add(h.lower()); hs.append(h)
-    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + ' '.join('#' + h for h in hs)
+        if h and h.lower() not in seen and len(hs) < 10: seen.add(h.lower()); hs.append(h)
+    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + 'Story, voice and pictures are my own, made with AI tools.\n\n' + ' '.join('#' + h for h in hs)
     tags, n = [], 0  # tags box: max 500 characters
     for t in (j.get('tags') or []) + tag.split() + hs:
         t = str(t).strip().lstrip('#')
