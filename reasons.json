@@ -897,15 +897,30 @@
       "why": "not a code bug (provider: brain: step script failed with every strategy (default, groq-first, gemini-first, openrouter-first, lite-models, pollinations-first, wait-retry, docto) - fallbacks / user action needed, no patch",
       "provider": null
      }
+    },
+    {
+     "ok": false,
+     "kind": "provider",
+     "msg": "brain: step script failed with every strategy (default, groq-first, gemini-first, openrouter-first, lite-models, pollinations-first, wait-retry, doctor)",
+     "ts": 1796684442,
+     "time": "2026-12-08 04:30",
+     "run": "47939151558",
+     "doctor": {
+      "result": "skipped",
+      "file": null,
+      "sha": null,
+      "why": "not a code bug (provider: brain: step script failed with every strategy (default, groq-first, gemini-first, openrouter-first, lite-models, pollinations-first, wait-retry, docto) - fallbacks / user action needed, no patch",
+      "provider": null
+     }
     }
    ],
    "last": {
     "ok": false,
     "kind": "provider",
     "msg": "brain: step script failed with every strategy (default, groq-first, gemini-first, openrouter-first, lite-models, pollinations-first, wait-retry, doctor)",
-    "ts": 1796684126,
-    "time": "2026-12-08 04:25",
-    "run": "47938210446",
+    "ts": 1796684442,
+    "time": "2026-12-08 04:30",
+    "run": "47939151558",
     "doctor": {
      "result": "skipped",
      "file": null,
@@ -918,42 +933,42 @@
     "script": {
      "default": {
       "ok": 1,
-      "fail": 1,
+      "fail": 2,
       "err": "RuntimeError: script failed"
      },
      "groq-first": {
       "ok": 0,
-      "fail": 1,
+      "fail": 2,
       "err": "RuntimeError: script failed"
      },
      "gemini-first": {
       "ok": 0,
-      "fail": 1,
+      "fail": 2,
       "err": "RuntimeError: script failed"
      },
      "openrouter-first": {
       "ok": 0,
-      "fail": 1,
+      "fail": 2,
       "err": "RuntimeError: script failed"
      },
      "lite-models": {
       "ok": 0,
-      "fail": 1,
+      "fail": 2,
       "err": "RuntimeError: script failed"
      },
      "pollinations-first": {
       "ok": 0,
-      "fail": 1,
+      "fail": 2,
       "err": "RuntimeError: script failed"
      },
      "wait-retry": {
       "ok": 0,
-      "fail": 1,
+      "fail": 2,
       "err": "RuntimeError: script failed"
      },
      "doctor": {
       "ok": 0,
-      "fail": 1,
+      "fail": 2,
       "err": "RuntimeError: doctor: not a code bug (provider: script failed) - fallbacks / user action needed, no patch"
      }
     },
