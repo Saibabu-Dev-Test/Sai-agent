@@ -638,6 +638,73 @@
      }
     }
    }
+  },
+  "series0": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": false,
+     "kind": "quota",
+     "msg": "YouTube daily limit (uploadLimitExceeded): video kept, uploads automatically after 2026-12-08 03:27 IST",
+     "ts": 1796675834,
+     "time": "2026-12-08 02:07",
+     "run": "47902806277",
+     "doctor": {
+      "result": "skipped",
+      "file": null,
+      "sha": null,
+      "why": "not a code bug (quota: YouTube daily limit still active (until 2026-12-07 21:57 UTC). Video saved; it is uploaded automatically after the reset.) - fallbacks / user action needed, no patch",
+      "provider": null
+     }
+    }
+   ],
+   "last": {
+    "ok": false,
+    "kind": "quota",
+    "msg": "YouTube daily limit (uploadLimitExceeded): video kept, uploads automatically after 2026-12-08 03:27 IST",
+    "ts": 1796675834,
+    "time": "2026-12-08 02:07",
+    "run": "47902806277",
+    "doctor": {
+     "result": "skipped",
+     "file": null,
+     "sha": null,
+     "why": "not a code bug (quota: YouTube daily limit still active (until 2026-12-07 21:57 UTC). Video saved; it is uploaded automatically after the reset.) - fallbacks / user action needed, no patch",
+     "provider": null
+    }
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "images": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "animation": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
   }
  }
 }
