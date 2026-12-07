@@ -1518,7 +1518,7 @@ function buildDrawer() {
   const d = document.createElement('div'); d.id = 'drawer';
   d.innerHTML = '<div class="dim"></div><div class="dw"><div class="dtop"><b>🤖 Sai Agent</b><button class="ib" id="dwX">✕</button></div>' +
     '<input class="dsr" id="dwSearch" type="search" placeholder="🔍 Chats lo vetuku…"><div class="dscroll" id="dwBody"></div>' +
-    '<div class="dbot"><button class="newc" id="dwNew">✏️ Kotha chat</button><button class="av" id="dwAv"></button></div></div>';
+    '<div class="dbot"><button class="newc" id="dwNew">✏️ New chat</button><button class="av" id="dwAv"></button></div></div>';
   document.body.appendChild(d);
   d.querySelector('.dim').onclick = closeDrawer; $('#dwX', d).onclick = closeDrawer; $('#dwNew', d).onclick = newChat;
   $('#dwSearch', d).oninput = () => renderDrawer();
@@ -1577,6 +1577,13 @@ function drawerBoot() {
   const h = document.querySelector('header'); if (!h || document.getElementById('bMenu')) return;
   const b = document.createElement('button'); b.className = 'ib'; b.id = 'bMenu'; b.title = 'Menu'; b.textContent = '☰'; b.onclick = openDrawer;
   h.insertBefore(b, h.firstChild);
+  // floating New chat button: right edge, middle of the screen
+  if (!document.getElementById('bNewChat')) {
+    const st2 = document.createElement('style'); st2.textContent = '#bNewChat{position:fixed;right:10px;top:50%;transform:translateY(-50%);z-index:15;width:46px;height:46px;border-radius:50%;border:1px solid var(--bd);background:var(--bg2);color:var(--fg);font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer;opacity:.92}#bNewChat:active{transform:translateY(-50%) scale(.92)}'; document.head.appendChild(st2);
+    const nb = document.createElement('button'); nb.id = 'bNewChat'; nb.title = 'New chat'; nb.setAttribute('aria-label', 'New chat'); nb.textContent = '✏️';
+    nb.onclick = () => { if (busy) return; newChat(); toast('✏️ New chat'); };
+    document.body.appendChild(nb);
+  }
   // swipe from left edge opens it
   let sx = -1, sy = 0;
   document.addEventListener('touchstart', (e) => { const t = e.touches[0]; sx = t.clientX < 24 ? t.clientX : -1; sy = t.clientY; }, { passive: true });
