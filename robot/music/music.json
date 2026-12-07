@@ -1,0 +1,85 @@
+{
+ "note": "Only CC0 (public domain dedication) tracks. Add a track here only with a verified CC0 / public-domain license. Moods: calm (devotional, epics, Gita), light (trending, news, tech), cinematic (films, series, mysteries).",
+ "tracks": [
+  {
+   "file": "calm_above-the-clouds_bartmann.mp3",
+   "mood": "calm",
+   "title": "Above the Clouds",
+   "artist": "John Bartmann",
+   "license": "CC0 1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source": "https://freemusicarchive.org/music/John_Bartmann/100-ambient-atmospheric-soundtracks-straylight-drones-collection/above-the-clouds-master",
+   "commons": "https://commons.wikimedia.org/wiki/File:John_Bartmann_-_above-the-clouds-master.ogg"
+  },
+  {
+   "file": "calm_edge-of-the-sky_bartmann.mp3",
+   "mood": "calm",
+   "title": "Edge of the Sky",
+   "artist": "John Bartmann",
+   "license": "CC0 1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source": "https://freemusicarchive.org/music/John_Bartmann/100-ambient-atmospheric-soundtracks-straylight-drones-collection/edge-of-the-sky-master",
+   "commons": "https://commons.wikimedia.org/wiki/File:John_Bartmann_-_edge-of-the-sky-master.ogg"
+  },
+  {
+   "file": "calm_ambiant-hope_komiku.mp3",
+   "mood": "calm",
+   "title": "Ambiant Hope",
+   "artist": "Komiku",
+   "license": "CC0 1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source": "https://freemusicarchive.org/music/Komiku/The_Binge_Watchers__Score_1/Komiku_-_The_Binge_Watchers_-_Score_1_-_10_Ambiant_Hope",
+   "commons": "https://commons.wikimedia.org/wiki/File:Komiku_-_10_-_Ambiant_Hope.ogg"
+  },
+  {
+   "file": "light_mellow-cafe-vibe_bartmann.mp3",
+   "mood": "light",
+   "title": "Mellow Cafe Vibe",
+   "artist": "John Bartmann",
+   "license": "CC0 1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source": "https://freemusicarchive.org/music/John_Bartmann/picnic-on-the-seine-euro-vacation-sounds/mellow-cafe-vibe",
+   "commons": "https://commons.wikimedia.org/wiki/File:John_Bartmann_-_Mellow_Cafe_Vibe.ogg"
+  },
+  {
+   "file": "light_nova-serenade_bartmann.mp3",
+   "mood": "light",
+   "title": "Nova Serenade",
+   "artist": "John Bartmann",
+   "license": "CC0 1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source": "https://freemusicarchive.org/music/John_Bartmann/picnic-on-the-seine-euro-vacation-sounds/nova-serenade",
+   "commons": "https://commons.wikimedia.org/wiki/File:John_Bartmann_-_Nova_Serenade.ogg"
+  },
+  {
+   "file": "light_chocolate-valley_komiku.mp3",
+   "mood": "light",
+   "title": "Chocolate Valley",
+   "artist": "Komiku",
+   "license": "CC0 1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_51_Chocolate_Valley",
+   "commons": "https://commons.wikimedia.org/wiki/File:Komiku_-_51_-_Chocolate_Valley.ogg"
+  },
+  {
+   "file": "cinematic_crossing-the-bridge_komiku.mp3",
+   "mood": "cinematic",
+   "title": "The first person crossing the bridge since a century",
+   "artist": "Komiku",
+   "license": "CC0 1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_02_The_first_person_crossing_the_bridge_since_a_century",
+   "commons": "https://commons.wikimedia.org/wiki/File:Komiku_-_02_-_The_first_person_crossing_the_bridge_since_a_century.ogg"
+  },
+  {
+   "file": "cinematic_back-to-bali_bartmann.mp3",
+   "mood": "cinematic",
+   "title": "Back to Bali",
+   "artist": "John Bartmann",
+   "license": "CC0 1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source": "https://freemusicarchive.org/music/John_Bartmann/100-ambient-atmospheric-soundtracks-straylight-drones-collection/back-to-bali-master",
+   "commons": "https://commons.wikimedia.org/wiki/File:John_Bartmann_-_back-to-bali-master.ogg"
+  }
+ ]
+}

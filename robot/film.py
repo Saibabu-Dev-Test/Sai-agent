@@ -5,13 +5,14 @@ real AI animation for the first scenes while free GPU lasts -> thumbnail -> YouT
 import os, re, json, time
 from yt import LANGS, LOC, llm, voice_mp3, dur, hf_clip, captions, MALE, talk, day_index, pictures, fill, upload as _up
 import heal
-from long import image, build, thumbnail, set_thumb, section_prompts
+from long import image, build, thumbnail, set_thumb, section_prompts, clarity_sections
 
 GENRES = ['Motivational', 'Comedy', 'Suspense Thriller', 'Horror', 'Murder Mystery', 'Romance', 'Strong Girl Hero (female lead)', 'Family Emotional',
           'Sci-Fi', 'Action Adventure', 'Fantasy', 'Crime Investigation', 'Village Drama', 'Friendship', 'Ghost Comedy', 'Survival']
 STYLE = 'Pixar-like 3D animated movie still, expressive characters, cinematic lighting, rich colors'
 RULES = ('Original story, no real celebrities, no existing movie or book characters. YouTube-safe: no gore, no sexual content, no hate. '
-         'Narrator tells the story; characters speak short lines in double quotes. Natural everyday spoken style, short sentences.')
+         'Few characters (2-4) with simple names, ONE main storyline the viewer can follow by ear. Narrator tells the story; characters speak short lines in double quotes, '
+         'and the narrator says who speaks before each line. Natural everyday spoken style, short sentences.')
 RULES_TALK = lambda lang: RULES + talk(lang)
 
 def plan():
@@ -57,7 +58,7 @@ def story(kind, day, lang, series):
                 if len(txt) > 150: secs.append({'text': txt, 'scenes': sc[:4]}); break
             except Exception as e: print('scene retry', e)
     if len(secs) < 4: raise RuntimeError('story failed')
-    j['sections'] = secs
+    j['sections'] = clarity_sections(secs, lang, head, 'animated short film')
     return j
 
 if __name__ == '__main__':
@@ -105,7 +106,10 @@ if __name__ == '__main__':
         print('video', dur(path), 's', len(imgs), 'pictures', len(clips), 'animated')
         return heal.ensure_video(path, imgs, audio, 1920, 1080, 30, j.get('genre', ''), [j.get('title_en', '')], code)  # never upload a black video
     path = brain.run('render', make_video, [n for n in brain.STEPS['render'] if n != 'no-hook'])
+    path = heal.add_music(path, 'light' if re.search(r'Comedy|Friendship|Romance', str(j.get('genre', ''))) else 'cinematic', day)  # soft CC0 bed, ducked under the voice
+    j['music'] = heal.MUSIC.get('credit', '')
     th = thumbnail(j, j.get('genre', 'Short Film'), imgs[0], code, imgs[1:], ('EP %d' % ep) if kind == 'series' else 'SHORT FILM')
+    os.environ['PENDING_THUMB'] = th or ''  # kept with the video if the YouTube daily limit makes it wait
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     if 'en' not in j['titles']: j['titles']['en'] = j['title_en']
     os.environ['LONG'] = '1'

@@ -2,7 +2,7 @@
 7AM IST + 7PM IST. Topics rotate: truths & facts, politics (world), Indian politics, mysteries, future technology, futuristic AI.
 Script (AI) -> voice (edge-tts) -> 1920x1080 hi-res pictures (~1 per 12 s, max 48) -> still pictures (no zoom) + crossfades, sharp encode -> thumbnail -> YouTube."""
 import os, re, json, time, random, subprocess, urllib.parse, xml.etree.ElementTree as ET
-from yt import LANGS, LOC, get, llm, voice_mp3, dur, hf_clip, clean, captions, talk, day_index, expand, pictures, fill, upload as _up
+from yt import LANGS, LOC, get, llm, voice_mp3, dur, hf_clip, clean, captions, talk, day_index, expand, pictures, fill, clarity, CLARITY_MIN, upload as _up
 import heal
 
 TOPICS = [('Truths and Facts', 'surprising true facts and hidden truths most people do not know (science, history, human body, nature)'),
@@ -103,8 +103,22 @@ def script(name, subj, lang):
                 if len(txt) > 200: secs.append({'text': txt, 'scenes': sc[:4] or [pt]}); break
             except Exception as e: print('part retry', e)
     if len(secs) < 5: raise RuntimeError('script failed')
-    j['sections'] = secs
+    j['sections'] = clarity_sections(secs, lang, subj)
     return j
+
+def clarity_sections(secs, lang, ctx, what='10 minute YouTube video'):
+    """One cheap LLM call rates every part for a normal viewer; at most 3 confusing parts are rewritten once (yt.clarity)."""
+    if os.environ.get('NO_CLARITY'): return secs
+    try:
+        p = ('These are the %d parts of the narration of a %s in %s, in order:\n%s\nFor a normal %s viewer who HEARS it once: score each part 1-10 for how easy it is to follow '
+             '(one clear thread, simple spoken words, short sentences, clear who/what/why, no bookish words, no list of facts). Reply ONLY JSON: {"scores": [n, n, ...]}' %
+             (len(secs), what, lang, '\n'.join('%d. %s' % (i + 1, s['text'][:1200]) for i, s in enumerate(secs)), lang))
+        sc = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0)).get('scores') or []
+        print('clarity scores', sc)
+        bad = sorted([i for i, x in enumerate(sc[:len(secs)]) if float(x) < CLARITY_MIN], key=lambda i: float(sc[i]))[:3]
+        for i in bad: secs[i]['text'] = clarity(secs[i]['text'], lang, ctx, 'part %d of a %s' % (i + 1, what))
+    except Exception as e: print('clarity check skipped', str(e)[:120])
+    return secs
 
 def image(prompt, f, w=1920, h=1080):
     """Full-HD 16:9 picture (1920x1080) from Pollinations; backups keep the same shape."""
@@ -214,7 +228,10 @@ if __name__ == '__main__':
         print('video', dur(path), 's', len(imgs), 'pictures', len(clips), 'animated')
         return heal.ensure_video(path, imgs, audio, 1920, 1080, 30, name, [s['text'][:60] for s in j['sections']][:6], code)  # never upload a black video
     path = brain.run('render', make_video, [n for n in brain.STEPS['render'] if n != 'no-hook'])
+    mood = 'cinematic' if (os.environ.get('STORY_ANIM') or re.search(r'Mystery|Politic', name)) else 'calm' if os.environ.get('STORY_ID') else 'light'
+    path = heal.add_music(path, mood, day_index() + slot); j['music'] = heal.MUSIC.get('credit', '')  # soft CC0 bed, ducked under the voice
     th = thumbnail(j, name, imgs[0], code, imgs[1:], 'MY STORY' if os.environ.get('STORY_ID') else 'NEW')
+    os.environ['PENDING_THUMB'] = th or ''  # kept with the video if the YouTube daily limit makes it wait
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     j['titles'] = {c: re.sub(r'\s*#Shorts', '', t) for c, t in (j.get('titles') or {}).items()}
     if 'en' not in j['titles'] and j.get('title_en'): j['titles']['en'] = j['title_en']

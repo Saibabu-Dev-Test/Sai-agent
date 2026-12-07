@@ -1,7 +1,9 @@
 """Sai Agent - 5 YouTube Shorts a day, made by itself (all free).
 9AM IST Ramayanam | 12PM India trending | 3PM + 6PM global trending | 9PM Mahabharatam / Bhagavad Gita.
-Each Short (2:00-2:50, vertical 1080x1920): AI script -> AI voice (edge-tts) -> length check (extend / shorten) -> ~1 hi-res picture per 5 s
--> still pictures (no zoom) with crossfades, sharp encode (ffmpeg) -> pre-upload check (yuv420p, not black, >= 120 s) -> YouTube.
+Each Short (2:00-2:50, vertical 1080x1920): AI script (simple spoken Telugu, one clear story, LLM clarity self-check) -> human-like voice
+(edge-tts per sentence, natural pace, 150-350 ms pauses, text made speakable, light EQ/compression) -> length check (extend / shorten)
+-> ~1 hi-res picture per 5 s -> still pictures (no zoom) with crossfades, sharp encode (ffmpeg) -> pre-upload check (yuv420p, not black, >= 120 s)
+-> soft CC0 background music ducked under the voice (robot/music) -> YouTube (daily limit hit -> kept and uploaded after the reset, pending.py).
 Secrets: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN (required); GROQ_KEY, HF_TOKEN (optional)."""
 import os, re, json, time, random, subprocess, asyncio, urllib.parse, urllib.request, xml.etree.ElementTree as ET
 import heal  # self-healing: retries + free provider fallbacks + video health check
@@ -30,15 +32,40 @@ def day_index():
     return int((time.time() - 1796495400) // 86400)
 
 def talk(lang, devotional=False):
-    """How the narration must sound: a real YouTuber talking to friends, not a book."""
-    if devotional:
-        return (' Narration style: a warm, friendly storyteller talking to the viewer like family - simple spoken %s (not bookish), short sentences, a question to the viewer now and then, light casual words like "chuddam", "asalu em jarigindante", "aa scene enti ante"; '
-                'respectful to gods and saints (no "mama"/"ra" for them), clean language.' % lang)
+    """How the narration must sound: a real person explaining to a friend - simple, clear, one story. Not a book, not an AI."""
     tel = lang == 'Telugu'
-    return (' Narration style: like a popular %s YouTuber talking to friends - casual spoken %s with natural slang%s, short punchy sentences, ask the viewer questions, light fillers (not in every line). '
-            'NOT formal or bookish. Keep it clean: no abuse, no vulgar words, no insults. Facts must stay accurate.%s' %
-            (lang, 'Telugu / Tenglish' if tel else lang, ' (e.g. "ra", "mama", "chuddam ra", "asalu em jarigindante", "scene enti ante", "full mass")' if tel else ' of everyday speech',
-             ' Write the narration in Telugu script (English words people really use can stay in English letters).' if tel else ''))
+    base = (' HOW TO WRITE IT: like a popular %s YouTuber talking to a friend sitting next to them. Simple everyday spoken %s that a 12-year-old village kid understands. '
+            'Short sentences (mostly 5-12 words). One idea per sentence. NO bookish / grandhika / Sanskrit-heavy / flowery words, NO poetry, NO list of facts, NO headings, NO bullet points. '
+            'Tell ONE storyline with a clear beginning, middle and end, in time order. Always make clear WHO it is about, WHAT happened and WHY. '
+            'Start with a hook in the first 2 sentences (a surprising moment or a question). Connect sentences naturally ("appudu", "kani", "anduke", "taruvata") instead of jumping. '
+            'End with a clear ending and the lesson / takeaway in one simple line, then one short line asking to like and subscribe. '
+            'Write numbers as spoken words, no symbols, no emojis, no hashtags, no brackets, no stage directions.' % (lang, 'Telugu' if tel else lang))
+    if tel: base += ' Write in Telugu script; English words that people really say in Telugu talk (phone, video, school, news) can stay, but no English abbreviations - write them as said.'
+    if devotional:
+        return base + (' Tone: warm and respectful, like an elder at home telling the story to family. Light natural words like "chudandi", "asalu em jarigindante" only once or twice. '
+                       'Respectful to gods and saints (no "mama"/"ra" for them). Clean language.')
+    return base + (' Tone: friendly and lively, natural like real talk (a few light words like "chudandi", "asalu em jarigindante", "simple ga cheppalante" - not in every line). '
+                   'Clean: no abuse, no vulgar words, no insults. Facts must stay accurate.')
+
+CLARITY_MIN = 8
+
+def clarity(text, lang, ctx='', what='YouTube Short'):
+    """Cheap self-check: the same free LLM chain rates how easy the narration is for a normal viewer; if it is confusing
+    (score < CLARITY_MIN) it is rewritten ONCE in simple spoken language with the same story, facts and length. Never blocks."""
+    if os.environ.get('NO_CLARITY') or not text or len(text.split()) < 30: return text
+    p = ('You are checking the narration of a %s in %s for a normal %s viewer (not a scholar). Narration:\n<<<%s>>>\n%s\n'
+         'Score 1-10 how easy it is to follow when HEARD once: one clear storyline, beginning-middle-end, clear who/what/why, simple spoken words, short sentences, no bookish words, no list of facts, clear ending. '
+         'If the score is below %d, rewrite it: same language, same story and facts (add nothing new), about the same length (%d words), keep the hook, the ending and the like/subscribe line.%s '
+         'Reply ONLY JSON: {"score": n, "problems": ["short list"], "rewrite": "the full new narration, or empty string if score >= %d"}' %
+         (what, lang, lang, text, ctx[:2500], CLARITY_MIN, len(text.split()), talk(lang), CLARITY_MIN))
+    try:
+        j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0)); sc = float(j.get('score') or 0)
+        new = re.sub(r'[*#]', '', str(j.get('rewrite') or '')).strip()
+        print('clarity score %.0f/10' % sc, '|', '; '.join(str(x) for x in (j.get('problems') or [])[:4])[:200])
+        if sc < CLARITY_MIN and new and 0.75 <= len(new.split()) / max(1, len(text.split())) <= 1.3:
+            print('narration rewritten for clarity'); return new
+    except Exception as e: print('clarity check skipped', str(e)[:120])
+    return text
 
 def trends(geo):
     return [t['title'] for t in trend_items(geo)]
@@ -172,7 +199,9 @@ def trend_script(tp, lang):
     facts = '\n'.join('- ' + f for f in tp['facts']) or '- (no details found)'
     p = ('TRENDING NOW: "%s" (%s). LIVE FACTS from Google Trends / Google News / YouTube / Wikipedia:\n%s\n'
          'Write a YouTube Short in %s about why this is trending. Use ONLY the facts above: no new numbers, quotes, accusations, dates or claims; if something is unclear say "reports prakaram" / "inka clarity ledu". '
-         'Do not judge or insult anyone.%s The Short must last 2 to 2.8 minutes when spoken: explain what happened, the background, why people care and what may come next (only from the facts), ask the viewers questions, end with a call to like and subscribe. '
+         'Do not judge or insult anyone.%s The Short must last 2 to 2.8 minutes when spoken. STRUCTURE (one clear thread, simple words): 1) hook - the most surprising fact as a question or one punchy line; '
+         '2) who / what this is, in plain words, as if the viewer never heard of it; 3) what happened, step by step in time order; 4) why people are talking about it; 5) what may come next (only from the facts); '
+         '6) one simple closing line + a question to the viewers + like and subscribe. Do NOT read out a list of facts - explain them like a story. '
          'Reply ONLY JSON: {"narration": "spoken script in %s, about 330 words (2 to 2.8 minutes spoken)", "cards": ["8 very short on-screen fact lines in %s taken from the facts, max 8 words each"],'
          ' "scenes": ["12 different English image prompts showing ONLY places, objects, crowds from behind, stadiums, symbols - NO real person, NO faces"], "hook": "2-4 BIG English words", "titles": {%s},'
          ' "description": "3-4 lines in English, first person as the channel creator, mention it is based on news reports", "tags": ["20 YouTube tags for this topic"], "hashtags": ["8 hashtags without # for this topic"], "sources": ["news sources used"]}' %
@@ -180,7 +209,9 @@ def trend_script(tp, lang):
     for _ in range(3):
         try:
             j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
-            if j.get('narration'): j.setdefault('scenes', []); j['trend'] = tp; j['_ctx'] = 'Use ONLY these live facts - add no new numbers, names, quotes, dates or claims:\n' + facts; return j
+            if j.get('narration'):
+                j.setdefault('scenes', []); j['trend'] = tp; j['_ctx'] = 'Use ONLY these live facts - add no new numbers, names, quotes, dates or claims:\n' + facts
+                j['narration'] = clarity(j['narration'], lang, j['_ctx']); return j
         except Exception as e: print('trend script retry', e)
     raise RuntimeError('script failed')
 
@@ -189,14 +220,18 @@ def script(subj, lang):
     if isinstance(subj, dict): return story_short(subj, lang)
     era = ('Visuals MUST look like ancient India of that epic era: authentic traditional clothing (dhoti, angavastram, silk saree, uttariya), gold temple jewellery, crowns (kireetam), bows and arrows, chariots, palaces and ashrams of carved stone and wood, forests, rivers; NO modern clothes, buildings, vehicles, guns or gadgets. Each image prompt must say this explicitly. '
            if re.search(r'Ramayan|Mahabhar|Gita', subj) else 'Images must show the topic realistically in its real setting. ')
-    p = ((era.replace('%', '%%') + '%s\nWrite a YouTube Short in %s.' + talk(lang, bool(re.search(r'Ramayan|Mahabhar|Gita', subj))).replace('%', '%%') + ' The Short must last 2 to 2.8 minutes when spoken. Reply ONLY JSON: {"narration": "spoken script in %s, about 330 words (2 to 2.8 minutes spoken), for stories include 3-5 short character lines in double quotes, end with the moral and a call to like and subscribe, no emojis",'
+    p = ((era.replace('%', '%%') + '%s\nWrite a YouTube Short in %s.' + talk(lang, bool(re.search(r'Ramayan|Mahabhar|Gita', subj))).replace('%', '%%') + ' The Short must last 2 to 2.8 minutes when spoken. STRUCTURE: 1) hook in 1-2 lines; 2) for a series episode, one or two lines of where the story is now, so a new viewer understands; 3) who is in this part and where they are; 4) what happens, step by step in time order (ONE event, not many); 5) the turning point and why it happens; 6) how it ends; 7) the lesson in one simple line; 8) like and subscribe in one line.'
+         ' Reply ONLY JSON: {"narration": "spoken script in %s, about 330 words (2 to 2.8 minutes spoken), simple spoken words, for stories include 3-5 short character lines in double quotes (each line says who is speaking just before it), no emojis",'
          ' "scenes": ["12 vivid English image prompts in story order, cinematic 3D animated movie style (like a high quality animated film), each a different moment of the story with a clear action, no text, no real people faces"],'
          ' "motions": ["4 short English motion prompts, one per scene, e.g. Rama draws his bow slowly, wind moves the clothes"], "hook": "2-4 BIG English words that make people stop scrolling, e.g. RAMA vs RAVANA", "titles": {%s}, "description": "3-4 lines in English, first person as the channel creator talking to viewers (e.g. In this video I tell...), natural and different every time, no clickbait, no ALL CAPS", "tags": ["25 high-search YouTube tags that match the topic for this topic, mix of English and %s words"], "hashtags": ["8 hashtags without # that exactly match this video topic (no generic ones like viral or trending)"]}') %
          (subj, lang, lang, ', '.join('"%s": "short catchy title in %s"' % (c, l) for c, l in LOC), lang))
     for _ in range(3):
         try:
             j = json.loads(re.search(r'\{.*\}', llm(p), re.S).group(0))
-            if j.get('narration') and j.get('scenes'): j['_ctx'] = 'Story / topic: ' + subj + ' ' + era; return j
+            if j.get('narration') and j.get('scenes'):
+                j['_ctx'] = 'Story / topic: ' + subj + ' ' + era
+                j['narration'] = clarity(j['narration'], lang, 'Story / topic: ' + subj)  # AI-written text only (creator's exact text never goes here)
+                return j
         except Exception as e: print('script retry', e)
     raise RuntimeError('script failed')
 
@@ -206,48 +241,100 @@ MALE = {'te': 'te-IN-MohanNeural', 'hi': 'hi-IN-MadhurNeural', 'en': 'en-IN-Prab
 def voice_mp3(text, voice, out='/tmp/voice.mp3'):
     if heal.KNOB.get('voice_swap'):  # brain strategy: other voice (male <-> female) of the same language
         c = voice[:2]; voice = MALE.get(c, voice) if voice != MALE.get(c) else dict(LANGS_V).get(c, voice)
-    if heal.KNOB.get('simple_voice'): return heal.tts(text, voice, out)  # brain strategy: one plain pass / gTTS / espeak
+    if heal.KNOB.get('simple_voice'): return heal.tts(speakable(text, voice[:2]), voice, out)  # brain strategy: one plain pass / gTTS / espeak
     try: return human_voice(text, voice, out)
     except Exception as e:
         print('human voice failed, simple voice used:', e)
-        return heal.tts(text, voice, out)  # edge-tts (retries) -> gTTS -> espeak-ng
+        return heal.tts(speakable(text, voice[:2]), voice, out)  # edge-tts (retries) -> gTTS -> espeak-ng
+
+TE_LETTER = dict(zip('ABCDEFGHIJKLMNOPQRSTUVWXYZ', ['ఏ', 'బీ', 'సీ', 'డీ', 'ఈ', 'ఎఫ్', 'జీ', 'హెచ్', 'ఐ', 'జే', 'కే', 'ఎల్', 'ఎమ్', 'ఎన్', 'ఓ', 'పీ', 'క్యూ', 'ఆర్', 'ఎస్', 'టీ', 'యూ', 'వీ', 'డబ్ల్యూ', 'ఎక్స్', 'వై', 'జెడ్']))
+TE_WORDS = {'ISRO': 'ఇస్రో', 'NASA': 'నాసా', 'NATO': 'నాటో', 'UNESCO': 'యునెస్కో', 'COVID': 'కోవిడ్', 'SEBI': 'సెబీ', 'DRDO': 'డీఆర్డీఓ', 'OK': 'ఓకే',
+            'vs': 'వర్సెస్', 'VS': 'వర్సెస్', 'Mr': 'మిస్టర్', 'Dr': 'డాక్టర్', 'km': 'కిలోమీటర్లు', 'kg': 'కిలోలు', 'Rs': 'రూపాయలు'}
+
+def speakable(text, code='te'):
+    """Text the TTS can read like a person: no emoji / symbols / markdown / links / stage directions; numbers and short
+    English abbreviations written the way people say them (Telugu: AI -> ఏఐ, IPL -> ఐపీఎల్, 50% -> 50 శాతం, ₹500 -> 500 రూపాయలు)."""
+    t = re.sub(r'https?://\S+|www\.\S+', ' ', text)
+    t = re.sub(r'\[[^\]]*\]|\((?:pause|music|laughs?|sighs?|smiles?|whispers?)[^)]*\)', ' ', t, flags=re.I)  # stage directions
+    t = re.sub(r'#(\w+)', r'\1', t)
+    t = re.sub(r'[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200d]', '', t)  # emoji
+    t = re.sub(r'(\d),(\d{2,3})', r'\1\2', t)  # 1,00,000 -> 100000
+    te = code == 'te'
+    t = re.sub(r'(?:₹|Rs\.?|INR)\s*(\d[\d.]*)', (r'\1 రూపాయలు' if te else r'\1 rupees'), t)
+    t = re.sub(r'(\d)\s*%', (r'\1 శాతం' if te else r'\1 percent'), t)
+    t = t.replace('&', ' మరియు ' if te else ' and ').replace('+', ' ప్లస్ ' if te else ' plus ').replace('@', ' ')
+    t = re.sub(r'(\d+)\s*-\s*(\d+)', (r'\1 నుంచి \2' if te else r'\1 to \2'), t)
+    t = re.sub(r'[*_~`|<>{}^=\\/]+', ' ', t)
+    t = re.sub(r'\s*[-–—]{1,3}\s*', ', ', t)  # dashes -> a small breath
+    t = re.sub(r'\.{2,}|…', '. ', t)
+    if te:
+        for k, v in TE_WORDS.items(): t = re.sub(r'\b%s\b\.?' % re.escape(k), v, t)
+        t = re.sub(r'\b([A-Z]{2,5})s?\b', lambda m: ''.join(TE_LETTER.get(c, c) for c in m.group(1)), t)  # AI, IPL, BJP, CEO
+    t = re.sub(r'\s+([,.!?\u0964])', r'\1', t)
+    return re.sub(r'\s{2,}', ' ', t).strip()
+
+def _sentences(text):
+    """Sentences (not comma pieces: a comma inside one TTS call keeps the natural rise and fall of the voice).
+    Very long sentences are split at a comma near the middle so no single call sounds rushed."""
+    out = []
+    for sent in [y.strip() for y in re.split(r'(?<=[.!?\u0964])\s+|\n+', text) if y.strip()]:
+        while len(sent) > 260 and ',' in sent[80:-40]:
+            k = sent.find(',', len(sent) // 2 - 40)
+            if k < 0: break
+            out.append(sent[:k + 1].strip()); sent = sent[k + 1:].strip()
+        out.append(sent)
+    return out
+
+def _tts_one(sent, v, f, rate, pitch):
+    import edge_tts
+    asyncio.run(edge_tts.Communicate(sent, v, rate=rate, pitch=pitch).save(f))
 
 def human_voice(text, voice, out):
-    """Human-like voice: sentence by sentence with natural pace and pitch changes, real pauses,
-    dialogue in quotes spoken by a second (other-gender) voice, then light room warmth so it does not sound robotic."""
-    import edge_tts
+    """Human-like voice: one TTS call per sentence at a natural pace (+0..+5 %), each sentence's own leading/trailing
+    silence cut, then real pauses of 150-350 ms (a bit longer after a question), dialogue in quotes spoken by a second
+    (other-gender) voice, light EQ + compression + loudness so it sounds like a clean microphone, not a robot."""
     code = voice[:2]; other = MALE.get(code) if voice != MALE.get(code) else dict(LANGS_V).get(code, voice)
     bits = [x for x in re.split(r'([\"\u201c\u201d][^\"\u201c\u201d]{3,}[\"\u201c\u201d])', text) if x.strip()]
     parts = []
     for x in bits:
         q = x.strip()[0] in '"\u201c\u201d'
-        for sent in [y for y in re.split(r'(?<=[.!?\u0964,])\s+', x.strip(' "\u201c\u201d')) if y.strip()]:
-            parts.append((sent, other if q else voice))
-    files = []; base = random.randint(-4, 2); edge_bad = 0
+        for sent in _sentences(speakable(x.strip(' "\u201c\u201d'), code)):
+            if re.search(r'\w', sent): parts.append((sent, other if q else voice))
+    files = []; base = random.randint(1, 4); edge_bad = 0
     for i, (sent, v) in enumerate(parts):
-        f = '/tmp/vp%d.mp3' % i
-        if os.path.exists(f): os.remove(f)
+        f = '/tmp/vp%d.mp3' % i; w = '/tmp/vp%d.wav' % i
+        for x in (f, w):
+            if os.path.exists(x): os.remove(x)
         q = sent.rstrip()[-1:] == '?'
-        # a person talking: pace moves a little around one base speed, questions lift the pitch, short lines a bit quicker
-        rate = '%+d%%' % (base + random.randint(-3, 3) + (3 if len(sent) < 40 else 0)); pitch = '%+dHz' % ((4 if q else 0) + random.randint(-2, 2))
+        rate = '%+d%%' % max(0, min(6, base + random.randint(-1, 1) + (1 if len(sent) < 40 else 0)))
+        pitch = '%+dHz' % ((3 if q else 0) + random.randint(-1, 1))
         for k in range(3 if edge_bad < 4 else 1):
-            try: asyncio.run(edge_tts.Communicate(sent, v, rate=rate, pitch=pitch).save(f)); break
-            except Exception as e: print('tts retry', e); time.sleep(2 + 3 * k)
+            try: _tts_one(sent, v, f, rate, pitch); break
+            except Exception as e: print('tts retry', str(e)[:120]); time.sleep(2 + 3 * k)
         if not os.path.exists(f) or os.path.getsize(f) < 500:
             edge_bad += 1
             try: heal.tts(sent, v, f)  # never drop a sentence: edge again -> gTTS -> espeak
             except Exception as e: print('sentence voice lost', e); continue
-        files.append(f)
-        gap = (0.6 if q else 0.45) if sent.rstrip()[-1:] in '.!?\u0964' else 0.18
-        g = '/tmp/vg%d.mp3' % i
-        subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', '%.2f' % (gap + random.uniform(0, 0.15)), '-q:a', '4', g], capture_output=True)
+        # cut the silence edge-tts puts before/after every sentence, so the pauses below are the real ones
+        r = subprocess.run(['ffmpeg', '-y', '-i', f, '-af', 'silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.03,areverse,'
+                            'silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.06,areverse', '-ar', '24000', '-ac', '1', w], capture_output=True)
+        if r.returncode or not os.path.exists(w) or os.path.getsize(w) < 2000:
+            subprocess.run(['ffmpeg', '-y', '-i', f, '-ar', '24000', '-ac', '1', w], capture_output=True)
+        if not os.path.exists(w): continue
+        files.append(w)
+        end = sent.rstrip()[-1:]
+        gap = random.uniform(0.27, 0.35) if end in '?!' else random.uniform(0.2, 0.32) if end in '.\u0964' else random.uniform(0.15, 0.22)
+        g = '/tmp/vg%d.wav' % i
+        subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', '%.3f' % gap, g], capture_output=True)
         files.append(g)
     if not files: raise RuntimeError('no tts')
     open('/tmp/vlist.txt', 'w').write(''.join("file '%s'\n" % f for f in files if os.path.exists(f)))
-    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/vlist.txt', '-af',
-                    'highpass=f=70,equalizer=f=180:t=q:w=1:g=2,equalizer=f=3500:t=q:w=1:g=1.5,aecho=0.8:0.5:12:0.04,acompressor=threshold=-18dB:ratio=2.5,loudnorm=I=-15',
-                    '-ar', '44100', '-b:a', '160k', out], check=True, capture_output=True)
+    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', '/tmp/vlist.txt', '-af', VOICE_FX, '-ar', '44100', '-b:a', '160k', out], check=True, capture_output=True)
     return out
+
+# clean-microphone sound: cut rumble, a touch of warmth and presence, gentle compression, even loudness (-16 LUFS)
+VOICE_FX = ('highpass=f=75,lowpass=f=13000,equalizer=f=200:t=q:w=1:g=1.5,equalizer=f=450:t=q:w=1.2:g=-1.5,equalizer=f=3200:t=q:w=1.2:g=2,'
+            'acompressor=threshold=-20dB:ratio=2.5:attack=8:release=150:makeup=2,loudnorm=I=-16:TP=-1.5:LRA=9,aresample=44100')
 
 def clean(src, dst, w, h):
     """Own picture only: cut off the bottom strip where a free image service may put its mark. Full resolution kept (no stretching)."""
@@ -459,7 +546,8 @@ def upload(path, j, code, tag):
         if h and h.lower() not in seen and len(hs) < 10: seen.add(h.lower()); hs.append(h)
     cr = j.get('credits') or []
     own = ('Based on live news reports (%s). Voice made with AI tools; photos of real people are real photos (credits below), never AI-made.' % ', '.join((j.get('sources') or [])[:4] or ['Google News'])) if j.get('trend') else 'Story, voice and pictures are my own, made with AI tools.'
-    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + own + ('\n\nPhoto credits:\n' + '\n'.join('- ' + c for c in cr[:8]) if cr else '') + '\n\n' + ' '.join('#' + h for h in hs)
+    mus = j.get('music') or heal.MUSIC.get('credit', '')  # CC0 needs no credit, we still name the artist
+    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + own + ('\n\nPhoto credits:\n' + '\n'.join('- ' + c for c in cr[:8]) if cr else '') + ('\n\n' + mus if mus else '') + '\n\n' + ' '.join('#' + h for h in hs)
     tags, n = [], 0  # tags box: max 500 characters
     for t in (j.get('tags') or []) + tag.split() + hs:
         t = str(t).strip().lstrip('#')
@@ -548,6 +636,8 @@ def captions(vid, text, total, src_lang, targets):
         except Exception as e: print('subtitle upload fail', code, getattr(e, 'read', lambda: b'')()[:200] or e)
 
 if __name__ == '__main__':
+    if os.environ.get('FILM') == 'pending':  # due.py: a finished video waited for the YouTube daily limit -> upload it now
+        import pending; raise SystemExit(pending.main())
     import brain  # agent loop: every big step tries smart alternatives (LLM picks the next one) until one works
     token(); print('youtube login ok')  # fail fast before making the video
     slot, code, lang, voice, subj, tag = plan()
@@ -610,6 +700,8 @@ if __name__ == '__main__':
         return heal.ensure_video(path, imgs, audio, 1080, 1920, 30, (tp or {}).get('title', ''), j.get('cards') or [], code, people,
                                  min_dur=SHORT_MIN, max_dur=VID_MAX + 3)  # never upload a black / too short / too long Short
     path = brain.run('render', make_video)
+    path = heal.add_music(path, 'calm' if (slot in (0, 4, 5) or story()) else 'light', day_index() + slot)  # soft CC0 bed, ducked under the voice
+    j['music'] = heal.MUSIC.get('credit', '')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     vid = brain.run('upload', lambda s: heal.upload(upload, path, j, code, tag)); print('uploaded: https://youtube.com/shorts/' + vid)
     captions(vid, j['narration'], dur(audio), lang, [('en', 'English')] if code != 'en' else [('hi', 'Hindi')])  # 1 extra language per Short (free API daily limit)

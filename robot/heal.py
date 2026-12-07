@@ -3,8 +3,10 @@ retry with backoff + provider fallback chains for every step, so one dead free s
   text : Groq -> Gemini -> OpenRouter :free -> HF router -> Pollinations (POST, gen, GET)
   image: (caller's Pollinations try) -> Pollinations turbo -> HF FLUX Space -> AI Horde -> Wikimedia Commons photo -> own art card
   voice: edge-tts -> gTTS -> espeak-ng
+  music: soft CC0 background bed (robot/music, ducked under the voice) -> own ffmpeg ambient pad -> no music
   video: still pictures (fitted, no zoom) + crossfades -> simple still slideshow (always works)
-  upload: retry transient errors; quota/login errors -> clear REASON line (save_state writes it to reasons.json)
+  upload: retry transient errors; login errors -> clear REASON line; YouTube daily limit -> video + metadata saved to
+          /tmp/pending.json (save_state keeps it on a draft release; the next run after the reset uploads it, nothing is dropped)
 A provider that answers 401/402/403/410 is marked dead for the rest of this run (no time wasted on it again).
 Self-test (no network, no upload): python heal.py --selftest"""
 import os, re, json, time, random, subprocess, socket, urllib.parse, urllib.request, urllib.error
@@ -12,7 +14,7 @@ import os, re, json, time, random, subprocess, socket, urllib.parse, urllib.requ
 DEAD = {}  # provider -> why (this run only)
 # knobs the brain (brain.py) turns for one strategy; defaults = the normal way
 KNOB0 = {'prefer': [], 'lite': False, 'tts_order': None, 'voice_swap': False, 'simple_voice': False, 'img_first': None,
-         'img_scale': 1.0, 'skip_main_img': False, 'no_hook': False, 'no_clips': False, 'fewer': False}
+         'img_scale': 1.0, 'skip_main_img': False, 'no_hook': False, 'no_clips': False, 'fewer': False, 'no_music': False}
 KNOB = dict(KNOB0)
 
 def _ordered(steps, first):
@@ -216,13 +218,74 @@ def tts(text, voice, out):
     """edge-tts -> gTTS -> espeak-ng. Raises only if all three fail."""
     import asyncio
     def edge():
-        import edge_tts; asyncio.run(edge_tts.Communicate(text, voice, rate='-3%').save(out)); return out if os.path.getsize(out) > 1000 else None
+        import edge_tts; asyncio.run(edge_tts.Communicate(text, voice, rate='+2%').save(out)); return out if os.path.getsize(out) > 1000 else None
     def gtts():
         from gtts import gTTS; gTTS(text, lang=voice[:2]).save(out); return out
     def espeak():
         wav = out + '.wav'; subprocess.run(['espeak-ng', '-v', voice[:2], '-s', '150', '-w', wav, text[:20000]], check=True, capture_output=True)
         subprocess.run(['ffmpeg', '-y', '-i', wav, '-ar', '44100', '-b:a', '128k', out], check=True, capture_output=True); return out
     return chain(_ordered([('edge-tts', edge, 3), ('gtts', gtts, 3), ('espeak-ng', espeak, 1)], KNOB.get('tts_order')), 'voice')
+
+# ---------------- background music (copyright-free only) ----------------
+MUSIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'music')
+MUSIC = {}  # what was used in this run: {'credit': ..., 'file': ...}
+
+def pick_track(mood, seed=None):
+    """A CC0 track of this mood from robot/music/music.json (rotates by day / seed). None if there is none."""
+    try: tracks = json.load(open(os.path.join(MUSIC_DIR, 'music.json')))['tracks']
+    except Exception as e: say('music list missing:', e); return None
+    ok = [t for t in tracks if t.get('license', '').upper().startswith('CC0') and os.path.exists(os.path.join(MUSIC_DIR, t['file']))]
+    same = [t for t in ok if t.get('mood') == mood] or ok
+    if not same: return None
+    k = seed if seed is not None else int(time.time() // 86400)
+    return same[k % len(same)]
+
+def ambient_pad(out, secs, mood='calm'):
+    """Own background music made with ffmpeg only (no copyright at all): slow soft chords, swells, a little reverb."""
+    chords = {'calm': [(146.83, 220.0, 293.66), (130.81, 196.0, 261.63), (110.0, 164.81, 220.0), (123.47, 185.0, 246.94)],
+              'light': [(196.0, 246.94, 293.66), (164.81, 220.0, 261.63), (174.61, 220.0, 261.63), (146.83, 185.0, 220.0)],
+              'cinematic': [(110.0, 130.81, 164.81), (87.31, 130.81, 174.61), (98.0, 146.83, 196.0), (82.41, 123.47, 164.81)]}.get(mood) or []
+    seg = 8.0
+    def pick(i):  # frequency of chord voice i for the current 8 s block
+        c = [x[i] for x in chords]
+        return 'if(lt(mod(t,%g),%g),%g,if(lt(mod(t,%g),%g),%g,if(lt(mod(t,%g),%g),%g,%g)))' % (seg * 4, seg, c[0], seg * 4, seg * 2, c[1], seg * 4, seg * 3, c[2], c[3])
+    env = 'pow(sin(PI*mod(t,%g)/%g),2)' % (seg, seg)  # each chord swells in and out -> no clicks at chord changes
+    voices = '+'.join('%g*sin(2*PI*(%s)*t)+%g*sin(2*PI*2*(%s)*t)' % (0.22, pick(i), 0.05, pick(i)) for i in range(3))
+    expr = '(%s)*%s*0.6' % (voices, env)
+    subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', "aevalsrc='%s':s=44100:d=%.2f" % (expr, secs), '-af',
+                    'lowpass=f=1800,aecho=0.8:0.7:60|120:0.35|0.25,volume=0.8', '-ac', '2', '-b:a', '128k', out], check=True, capture_output=True, timeout=600)
+    return out
+
+def add_music(path, mood='calm', seed=None, gain_db=-18.0):
+    """Soft background music under the narration: bed at voice -18 LU, ducked (sidechain) while someone talks so it sits
+    about 22-26 dB under the voice during speech (measured: ~25.6 dB), fade in / out. Picture is copied untouched. Any problem -> the video stays as it was (music never blocks an upload)."""
+    MUSIC.clear()
+    if KNOB.get('no_music') or os.environ.get('NO_MUSIC'): return path
+    d = _dur(path)
+    if d < 3: return path
+    t = pick_track(mood, seed); src = None
+    if t: src = os.path.join(MUSIC_DIR, t['file'])
+    else:
+        try: src = ambient_pad('/tmp/pad.mp3', d + 1, mood)
+        except Exception as e: say('ambient pad failed:', str(e)[:150]); return path
+    out = re.sub(r'\.mp4$', '', path) + '_music.mp4'
+    voice_lufs = -16.0
+    fc = ('[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][sc];'
+          '[1:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=50,equalizer=f=2800:t=q:w=1.5:g=-5,'  # leave room for the voice
+          'loudnorm=I=%.1f:TP=-9:LRA=7,afade=t=in:st=0:d=2,afade=t=out:st=%.2f:d=3[m];'
+          '[m][sc]sidechaincompress=threshold=0.05:ratio=3:attack=30:release=600:makeup=1[md];'
+          '[v][md]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89[a]') % (voice_lufs + gain_db, max(0.0, d - 3))
+    try:
+        subprocess.run(['ffmpeg', '-y', '-i', path, '-stream_loop', '-1', '-i', src, '-filter_complex', fc, '-map', '0:v', '-map', '[a]',
+                        '-c:v', 'copy'] + AENC + ['-t', '%.3f' % d, '-movflags', '+faststart', out], check=True, capture_output=True, timeout=900)
+        if abs(_dur(out) - d) > 1.0 or not probe(out)['audio']: raise RuntimeError('mixed length %.1f vs %.1f' % (_dur(out), d))
+    except Exception as e:
+        err = getattr(e, 'stderr', b'') or b''
+        say('music mix failed, video kept without music:', str(e)[:150], err[-300:].decode('utf-8', 'replace') if isinstance(err, bytes) else '')
+        return path
+    if t: MUSIC.update(file=t['file'], credit='Background music: "%s" by %s (CC0 public domain, %s)' % (t['title'], t['artist'], t.get('source') or 'Free Music Archive'))
+    else: MUSIC.update(file='ambient-pad', credit='Background music: own ambient pad (made by the channel)')
+    os.replace(out, path); say('background music added (%s, %s)' % (mood, MUSIC['file'])); return path
 
 # ---------------- video ----------------
 def _dur(f):
@@ -493,15 +556,44 @@ def yt_error(e):
     except Exception: body = ''
     return body or str(e)
 
+LIMIT_RE = r'quotaexceeded|uploadlimitexceeded|dailylimitexceeded|ratelimitexceeded|exceeded your quota|exceeded the number of videos'
+
+def limit_until():
+    """YouTube limit already known (due.py wrote limit.json from the pending queue) -> unix time it should be over, else 0."""
+    try: return float(json.load(open('limit.json')).get('until', 0))
+    except Exception: return 0.0
+
+def save_pending(fn, a, k, why):
+    """Upload blocked by the YouTube daily limit: keep everything needed to upload this exact video later.
+    save_state.py puts the video (and thumbnail) on the draft release 'pending-uploads' and the entry in pending.json (state branch);
+    the first run after the limit resets uploads it with publishAt in the future (see pending.py). The slot is NOT dropped."""
+    try:
+        path, j = a[0], (a[1] if len(a) > 1 else {})
+        rec = {'video': path, 'fn': getattr(fn, '__name__', 'upload'), 'args': list(a[2:]), 'j': j, 'why': why, 'ts': int(time.time()),
+               'kind': os.environ.get('FILM') or 'short', 'day': os.environ.get('TARGET_DAY', ''), 'publish_at': os.environ.get('PUBLISH_AT', ''),
+               'story': os.environ.get('STORY_ID', ''), 'long': os.environ.get('LONG', ''), 'thumb': os.environ.get('PENDING_THUMB', ''),
+               'music': MUSIC.get('credit', '')}
+        json.dump(rec, open('/tmp/pending.json', 'w'), ensure_ascii=False, default=str)
+        say('video kept for upload after the YouTube limit resets:', path)
+    except Exception as e: say('could not keep the video for later:', e)
+
 def upload(fn, *a, **k):
-    """YouTube upload with retry on short outages. Quota / login problems -> clear reason, no pointless retries."""
+    """YouTube upload with retry on short outages. Daily limit -> video kept for the next run after the reset (not dropped,
+    the slot's tries are not used). Login problems -> clear reason, no pointless retries."""
+    lu = limit_until()
+    if lu > time.time():  # limit already hit today: do not spend quota on a call that will fail, queue it straight away
+        why = 'YouTube daily limit still active (until %s UTC)' % time.strftime('%Y-%m-%d %H:%M', time.gmtime(lu))
+        save_pending(fn, a, k, 'uploadLimitExceeded'); reason('quota', why + '. Video saved; it is uploaded automatically after the reset.')
+        raise SystemExit(3)
     for n in range(4):
         try: return fn(*a, **k)
         except SystemExit: raise
         except Exception as e:
             body = yt_error(e); low = body.lower()
-            if re.search(r'quotaexceeded|uploadlimitexceeded|dailylimitexceeded|ratelimitexceeded|exceeded your quota', low):
-                reason('quota', 'YouTube daily limit reached (%s). Video saved as run artifact; next try after the limit resets.' % re.findall(r'quotaExceeded|uploadLimitExceeded|dailyLimitExceeded|rateLimitExceeded', body)[:1])
+            if re.search(LIMIT_RE, low):
+                which = (re.findall(r'quotaExceeded|uploadLimitExceeded|dailyLimitExceeded|rateLimitExceeded', body) or ['uploadLimitExceeded'])[0]
+                save_pending(fn, a, k, which)
+                reason('quota', 'YouTube daily limit reached (%s). Video saved; it is uploaded automatically after the limit resets.' % which)
                 raise SystemExit(3)
             if re.search(r'invalid_grant|unauthorized_client|invalid_client|autherror|401', low):
                 reason('auth', 'YouTube login failed (%s) - make a new YT_REFRESH_TOKEN' % body[:120]); raise SystemExit(4)
@@ -535,6 +627,8 @@ def selftest():
     assert not video_ok(r, 120)[0], 'short-length check broken'
     assert classify('x\nREASON: auth | bad\n')[0] == 'auth'
     assert classify('Traceback (most recent call last):\nNameError: name x is not defined')[0] == 'code'
+    d0 = _dur(r); m = add_music(r, 'calm', 0); ok, why = video_ok(m, 3, 10, (360, 640)); assert ok and abs(_dur(m) - d0) < 0.6 and MUSIC.get('file'), ('music', why, MUSIC)
+    pad = ambient_pad('/tmp/st_pad.mp3', 5, 'cinematic'); assert 4 < _dur(pad) < 6, 'ambient pad'
     KNOB['prefer'] = ['gemini']; assert _ordered([('groq:a', 0, 1), ('gemini:b', 0, 1)], KNOB['prefer'])[0][0] == 'gemini:b'; KNOB.clear(); KNOB.update(KNOB0)
     print('heal selftest ok'); return True
 
