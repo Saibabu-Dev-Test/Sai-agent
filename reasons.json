@@ -417,21 +417,68 @@
       "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
       "provider": null
      }
+    },
+    {
+     "ok": false,
+     "kind": "quota",
+     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
+     "ts": 1796662929,
+     "time": "2026-12-07 22:32",
+     "run": "47867257652",
+     "doctor": {
+      "result": "skipped",
+      "file": null,
+      "sha": null,
+      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
+      "provider": null
+     }
     }
    ],
    "last": {
     "ok": false,
     "kind": "quota",
     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-    "ts": 1796644161,
-    "time": "2026-12-07 17:19",
-    "run": "47813497527",
+    "ts": 1796662929,
+    "time": "2026-12-07 22:32",
+    "run": "47867257652",
     "doctor": {
      "result": "skipped",
      "file": null,
      "sha": null,
      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
      "provider": null
+    }
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "images": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "animation": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
     }
    }
   }
