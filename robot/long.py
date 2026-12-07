@@ -108,7 +108,7 @@ def script(name, subj, lang):
 
 def image(prompt, f, w=1920, h=1080):
     """Full-HD 16:9 picture (1920x1080) from Pollinations; backups keep the same shape."""
-    for k in range(3):
+    for k in range(0 if heal.KNOB.get('skip_main_img') else 3):
         u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, sharp focus, highly detailed, 4k, 16:9') + '?width=%d&height=%d&nologo=true&enhance=true&seed=%d' % (w, h + 64, random.randint(1, 10**6))
         try:
             b = get(u, timeout=180, raw=True)
@@ -121,6 +121,8 @@ def image(prompt, f, w=1920, h=1080):
 def build(imgs, audio, clips, out='/tmp/long.mp4'):
     """Pictures shown STILL and fully visible (fitted on a blurred copy, no zoom / pan), crossfades, voice on top.
     Scenes with a real AI-animated clip use the clip (fitted the same way). 1920x1080, 30 fps, sharp encode."""
+    if heal.KNOB.get('no_clips'): clips = {}
+    if heal.KNOB.get('fewer') and len(imgs) > 8: imgs = imgs[::2]
     fade = 0.8; total = dur(audio) + 1.5; n = len(imgs); L = (total + fade * (n - 1)) / n
     items = list(imgs); nls = 0
     for i, c in sorted((clips or {}).items()):
@@ -174,29 +176,49 @@ def set_thumb(vid, path):
     except Exception as e: print('thumbnail not set (channel needs phone verification for custom thumbnails):', getattr(e, 'read', lambda: b'')()[:200] or e)
 
 if __name__ == '__main__':
+    import brain  # agent loop: every big step tries smart alternatives (LLM picks the next one) until one works
     from yt import token; token(); print('youtube login ok')  # fail fast before making the video
     slot, code, lang, voice, name, subj = plan()
     print('long slot', slot, name, lang)
-    j = script(name, subj, lang)
+    j = brain.run('script', lambda s: script(name, subj, lang))
     text = '\n\n'.join(s['text'] for s in j['sections'])
     print('words', len(text.split()))
     from yt import MALE
-    audio = voice_mp3(text, MALE.get(code, voice), '/tmp/long_voice.mp3')  # documentary male voice; print('voice', dur(audio), 's')
+    audio = brain.run('voice', lambda s: voice_mp3(text, MALE.get(code, voice), '/tmp/long_voice.mp3'))  # documentary male voice
     prompts = section_prompts(j['sections'], dur(audio)); print('pictures needed:', len(prompts))
-    imgs = pictures(lambda p, i: image(p, '/tmp/limg%d.jpg' % i), prompts, len(prompts), 4, float(os.environ.get('LONG_IMG_BUDGET', '2100')))
-    if len(imgs) < 4: raise SystemExit('images failed - retry')
+
+    def make_imgs(s):
+        imgs = pictures(lambda p, i: image(p, '/tmp/limg%d.jpg' % i), prompts, len(prompts), 4, float(os.environ.get('LONG_IMG_BUDGET', '2100')))
+        if len(imgs) < 4: raise RuntimeError('images failed: only %d pictures' % len(imgs))
+        return imgs
+
+    def reuse():
+        fs = brain.cached_pictures()
+        if len(fs) < 4: raise RuntimeError('only %d cached pictures' % len(fs))
+        return fs
+    cards = lambda: [heal.text_card([s['text'][:90]], '/tmp/lcard%d.jpg' % k, 1920, 1080, code, k) for k, s in enumerate((j['sections'] * 2)[:12])]
+    imgs = brain.run('images', make_imgs, alt={'reuse-cached': reuse, 'text-cards': cards})
     imgs = fill(imgs, min(len(prompts), max(len(imgs), 16)))
-    clips = {}
-    for i in range(6 if os.environ.get('STORY_ANIM') else 0):  # facts/news videos: picture motion only, free GPU saved for stories
-        try: clips[i] = hf_clip(imgs[i], prompts[i] + ', slow cinematic camera motion, natural movement', 100 + i); print('animated', i)
-        except Exception as e: print('animation skipped', e); break
-    path = heal.video(lambda: build(imgs, audio, clips), imgs, audio, '/tmp/long.mp4', 1920, 1080, 30); print('video', dur(path), 's', len(imgs), 'pictures', len(clips), 'animated')
-    path = heal.ensure_video(path, imgs, audio, 1920, 1080, 30, name, [s['text'][:60] for s in j['sections']][:6], code)  # never upload a black video
+
+    def make_clips(s):
+        clips = {}
+        for i in range(6 if os.environ.get('STORY_ANIM') else 0):  # facts/news videos: still pictures, free GPU saved for stories
+            try: clips[i] = hf_clip(imgs[i], prompts[i] + ', slow cinematic camera motion, natural movement', 100 + i); print('animated', i)
+            except Exception as e: print('animation skipped', e); break
+        return clips
+    clips = brain.run('animation', make_clips, optional=True) or {}
+
+    def make_video(s):
+        if s == 'simple-slideshow': path = heal.slideshow(imgs, audio, '/tmp/long.mp4', 1920, 1080, 30)
+        else: path = heal.video(lambda: build(imgs, audio, clips), imgs, audio, '/tmp/long.mp4', 1920, 1080, 30)
+        print('video', dur(path), 's', len(imgs), 'pictures', len(clips), 'animated')
+        return heal.ensure_video(path, imgs, audio, 1920, 1080, 30, name, [s['text'][:60] for s in j['sections']][:6], code)  # never upload a black video
+    path = brain.run('render', make_video, [n for n in brain.STEPS['render'] if n != 'no-hook'])
     th = thumbnail(j, name, imgs[0], code, imgs[1:], 'MY STORY' if os.environ.get('STORY_ID') else 'NEW')
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
     j['titles'] = {c: re.sub(r'\s*#Shorts', '', t) for c, t in (j.get('titles') or {}).items()}
     if 'en' not in j['titles'] and j.get('title_en'): j['titles']['en'] = j['title_en']
     os.environ['LONG'] = '1'
-    vid = heal.upload(_up, path, j, code, name); print('uploaded: https://youtu.be/' + vid)
+    vid = brain.run('upload', lambda s: heal.upload(_up, path, j, code, name)); print('uploaded: https://youtu.be/' + vid)
     set_thumb(vid, th)
     captions(vid, text, dur(audio), lang, [(c, n) for c, n in LOC if c != code][:5])  # 5 languages: daily caption quota (10k units, 400 each) shared by 9 videos

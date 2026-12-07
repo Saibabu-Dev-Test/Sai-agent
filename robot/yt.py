@@ -204,6 +204,9 @@ MALE = {'te': 'te-IN-MohanNeural', 'hi': 'hi-IN-MadhurNeural', 'en': 'en-IN-Prab
         'ml': 'ml-IN-MidhunNeural', 'mr': 'mr-IN-ManoharNeural', 'bn': 'bn-IN-BashkarNeural', 'gu': 'gu-IN-NiranjanNeural'}
 
 def voice_mp3(text, voice, out='/tmp/voice.mp3'):
+    if heal.KNOB.get('voice_swap'):  # brain strategy: other voice (male <-> female) of the same language
+        c = voice[:2]; voice = MALE.get(c, voice) if voice != MALE.get(c) else dict(LANGS_V).get(c, voice)
+    if heal.KNOB.get('simple_voice'): return heal.tts(text, voice, out)  # brain strategy: one plain pass / gTTS / espeak
     try: return human_voice(text, voice, out)
     except Exception as e:
         print('human voice failed, simple voice used:', e)
@@ -273,7 +276,7 @@ def backup_image_old(prompt, f, w, h):
 
 def image(prompt, i, w=1080, h=1920):
     """Full-HD vertical picture (1080x1920) from Pollinations; backups keep the same shape."""
-    for k in range(3):
+    for k in range(0 if heal.KNOB.get('skip_main_img') else 3):
         u = 'https://image.pollinations.ai/prompt/' + urllib.parse.quote(prompt + ', cinematic, vibrant, sharp focus, highly detailed, 4k, vertical') + '?width=%d&height=%d&nologo=true&enhance=true&seed=%d' % (w, h + 64, random.randint(1, 10**6))
         try:
             b = get(u, timeout=180, raw=True)
@@ -414,6 +417,8 @@ def animate(imgs, audio, clips=None, out='/tmp/short.mp4'):
     """Pictures shown STILL and fully visible (fitted on a blurred copy, no zoom / pan), simple crossfades, voice on top.
     Scenes with a real AI-animated clip use the clip (fitted the same way), with optional lip-sync. 1080x1920, 30 fps, sharp encode."""
     clips = clips or {}; fade = 0.6
+    if heal.KNOB.get('no_clips'): clips = {}
+    if heal.KNOB.get('fewer') and len(imgs) > 8: imgs = imgs[::2]
     total = min(dur(audio) + 0.8, VID_MAX); n = len(imgs); L = (total + fade * (n - 1)) / n
     items = list(imgs); nls = 0
     for i, c in sorted(clips.items()):
@@ -424,7 +429,7 @@ def animate(imgs, audio, clips=None, out='/tmp/short.mp4'):
                 o = lipsync(seg, audio, i * (L - fade), i); nls += o != seg; seg = o
             items[i] = seg
         except Exception as e: print('clip skipped', i, str(e)[:120])
-    hook = os.environ.get('HOOK_PNG', '') if out.endswith('short.mp4') else ''
+    hook = os.environ.get('HOOK_PNG', '') if out.endswith('short.mp4') and not heal.KNOB.get('no_hook') else ''
     return heal.render(items, audio, out, 1080, 1920, 30, hook=hook, fade=fade, max_total=VID_MAX, prefix='/tmp/sf')
 
 def publish_status():
@@ -543,40 +548,68 @@ def captions(vid, text, total, src_lang, targets):
         except Exception as e: print('subtitle upload fail', code, getattr(e, 'read', lambda: b'')()[:200] or e)
 
 if __name__ == '__main__':
+    import brain  # agent loop: every big step tries smart alternatives (LLM picks the next one) until one works
     token(); print('youtube login ok')  # fail fast before making the video
     slot, code, lang, voice, subj, tag = plan()
     print('slot', slot, lang, '|', subj)
-    j = script(subj, lang); print('narration:', j['narration'][:200])
-    audio = fit_length(j, voice, lang)  # 2:00 - 2:50
+    j = brain.run('script', lambda s: script(subj, lang)); print('narration:', j['narration'][:200])
+    audio = brain.run('voice', lambda s: fit_length(j, voice, lang))  # 2:00 - 2:50
     need = need_imgs(audio); print('pictures needed:', need)
-    tp = j.get('trend'); heal.CREDITS.clear()
-    if tp:  # real people = their ORIGINAL photos only (Wikimedia, credited); AI pictures only for non-person scenes
-        w = tp.get('wiki') or {}
-        imgs = heal.real_photos(w.get('title') or tp['title'], min(8, need), 1080, 1920, '/tmp/real', w.get('image'),
-                                [(n.get('picture'), n.get('source')) for n in tp.get('news', []) if n.get('picture')] + ([(tp.get('picture'), tp.get('picture_source'))] if tp.get('picture') else []))
-        if not tp.get('person'):
-            imgs += pictures(lambda p, k: image(p + ', no people, no faces', 10 + k), expand(j.get('scenes', []), need - len(imgs)), need - len(imgs), 0)
-        cards = [c for c in (j.get('cards') or []) if c] or [tp['title']]
-        cards += [n['title'] for n in tp.get('news', []) if n.get('title')][:6]
-        for k in range(max(0, min(need - len(imgs), len(cards), 12))): imgs.append(heal.text_card([cards[k]], '/tmp/card%d.jpg' % k, 1080, 1920, code, k))
-        j['credits'] = list(heal.CREDITS)
-    else:
-        imgs = pictures(lambda p, k: image(p, k), expand(j['scenes'], need), need)
-    if not imgs: raise SystemExit('images failed - next run retries')
+    tp = j.get('trend'); people = bool(tp and tp.get('person'))
+
+    def card_imgs(n):
+        cards = [c for c in (j.get('cards') or []) if c] or [(tp or {}).get('title') or str(tag)]
+        cards += [x['title'] for x in (tp or {}).get('news', []) if x.get('title')][:6]
+        cards += [str(x)[:90] for x in (j.get('scenes') or [])] if not tp else []
+        return [heal.text_card([cards[k % len(cards)]], '/tmp/card%d.jpg' % k, 1080, 1920, code, k) for k in range(max(4, min(n, 12)))]
+
+    def make_imgs(s):
+        heal.CREDITS.clear()
+        if tp:  # real people = their ORIGINAL photos only (Wikimedia, credited); AI pictures only for non-person scenes
+            w = tp.get('wiki') or {}
+            imgs = heal.real_photos(w.get('title') or tp['title'], min(8, need), 1080, 1920, '/tmp/real', w.get('image'),
+                                    [(n.get('picture'), n.get('source')) for n in tp.get('news', []) if n.get('picture')] + ([(tp.get('picture'), tp.get('picture_source'))] if tp.get('picture') else []))
+            if not tp.get('person'):
+                imgs += pictures(lambda p, k: image(p + ', no people, no faces', 10 + k), expand(j.get('scenes', []), need - len(imgs)), need - len(imgs), 0)
+            cards = [c for c in (j.get('cards') or []) if c] or [tp['title']]
+            cards += [n['title'] for n in tp.get('news', []) if n.get('title')][:6]
+            for k in range(max(0, min(need - len(imgs), len(cards), 12))): imgs.append(heal.text_card([cards[k]], '/tmp/card%d.jpg' % k, 1080, 1920, code, k))
+            j['credits'] = list(heal.CREDITS)
+        else:
+            imgs = pictures(lambda p, k: image(p, k), expand(j['scenes'], need), need)
+        if len(imgs) < 4: raise RuntimeError('images failed: only %d pictures' % len(imgs))
+        return imgs
+
+    def reuse():
+        fs = brain.cached_pictures(people)
+        if len(fs) < 4: raise RuntimeError('only %d cached pictures' % len(fs))
+        return fs
+    imgs = brain.run('images', make_imgs, people=people, alt={'reuse-cached': reuse, 'text-cards': lambda: card_imgs(need)})
+    if tp: j['credits'] = list(heal.CREDITS)
     imgs = fill(imgs, need)
-    mot = j.get('motions') or []; clips = {}
+    mot = j.get('motions') or []
     ANIM = slot in (0, 4, 5)
     if ANIM: os.environ['LIPSYNC'] = '1'  # full animation only for Ramayanam, Mahabharatam, Gita (free GPU is limited); news/facts = still pictures
-    for i, f in enumerate(imgs[:4] if ANIM and not tp else []):  # real animation (first scenes) while free GPU quota lasts
-        try: clips[i] = hf_clip(f, (mot[i] if i < len(mot) else j['scenes'][i % len(j['scenes'])]) + ', characters move naturally: walking, talking with lip movement, gestures, as the scene needs', i); print('animated scene', i)
-        except Exception as e: print('animation skipped', i, e); break
+
+    def make_clips(s):
+        clips = {}
+        for i, f in enumerate(imgs[:4] if ANIM and not tp else []):  # real animation (first scenes) while free GPU quota lasts
+            try: clips[i] = hf_clip(f, (mot[i] if i < len(mot) else j['scenes'][i % len(j['scenes'])]) + ', characters move naturally: walking, talking with lip movement, gestures, as the scene needs', i); print('animated scene', i)
+            except Exception as e: print('animation skipped', i, e); break
+        return clips
+    clips = brain.run('animation', make_clips, optional=True) or {}
     try:  # big hook text on the first 2.5 seconds (Shorts feed shows the first frame)
         from thumb import make_hook_png
         os.environ['HOOK_PNG'] = make_hook_png(j.get('hook') or str(tag), re.sub(r'\s*#\w+', '', (j.get('titles') or {}).get(code, '')), code)
     except Exception as e: print('hook text skipped', e)
-    path = heal.video(lambda: animate(imgs, audio, clips), imgs, audio, '/tmp/short.mp4', 1080, 1920, 30, VID_MAX); print('video', dur(path), 's,', len(imgs), 'pictures,', len(clips), 'animated scenes')
-    path = heal.ensure_video(path, imgs, audio, 1080, 1920, 30, (tp or {}).get('title', ''), j.get('cards') or [], code, bool(tp and tp.get('person')),
-                             min_dur=SHORT_MIN, max_dur=VID_MAX + 3)  # never upload a black / too short / too long Short
+
+    def make_video(s):
+        if s == 'simple-slideshow': path = heal.slideshow(imgs, audio, '/tmp/short.mp4', 1080, 1920, 30, VID_MAX)
+        else: path = heal.video(lambda: animate(imgs, audio, clips), imgs, audio, '/tmp/short.mp4', 1080, 1920, 30, VID_MAX)
+        print('video', dur(path), 's,', len(imgs), 'pictures,', len(clips), 'animated scenes')
+        return heal.ensure_video(path, imgs, audio, 1080, 1920, 30, (tp or {}).get('title', ''), j.get('cards') or [], code, people,
+                                 min_dur=SHORT_MIN, max_dur=VID_MAX + 3)  # never upload a black / too short / too long Short
+    path = brain.run('render', make_video)
     if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
-    vid = heal.upload(upload, path, j, code, tag); print('uploaded: https://youtube.com/shorts/' + vid)
+    vid = brain.run('upload', lambda s: heal.upload(upload, path, j, code, tag)); print('uploaded: https://youtube.com/shorts/' + vid)
     captions(vid, j['narration'], dur(audio), lang, [('en', 'English')] if code != 'en' else [('hi', 'Hindi')])  # 1 extra language per Short (free API daily limit)

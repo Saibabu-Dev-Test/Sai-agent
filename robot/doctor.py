@@ -8,14 +8,15 @@ import heal
 
 day, key = sys.argv[1], sys.argv[2]
 MAX = 2
-ALLOWED = {'yt.py', 'long.py', 'film.py', 'story.py', 'thumb.py', 'heal.py', 'due.py', 'ab.py'}
+ALLOWED = {'yt.py', 'long.py', 'film.py', 'story.py', 'thumb.py', 'heal.py', 'due.py', 'ab.py', 'brain.py'}
 FORBID = re.compile(r'YT_CLIENT|YT_REFRESH|REFRESH_TOKEN|CLIENT_SECRET|GROQ_KEY|HF_TOKEN|GH_TOKEN|GITHUB_TOKEN|GEMINI|OPENROUTER|secrets|x-access-token|Authorization|\.github|workflow|os\.environ\[|git push|api_key|apikey', re.I)
 res = {'key': key, 'result': 'skipped', 'attempts': 0}
 
 def done(**kv):
     res.update(kv); json.dump(res, open('/tmp/doctor.json', 'w')); print('doctor:', json.dumps(res)[:400]); raise SystemExit(0)
 
-log = open('/tmp/out.log', errors='ignore').read() if os.path.exists('/tmp/out.log') else ''
+LOG = os.environ.get('DOCTOR_LOG') or '/tmp/out.log'  # brain.py passes the traceback of the failed step here
+log = open(LOG, errors='ignore').read() if os.path.exists(LOG) else ''
 kind, why = heal.classify(log)
 if kind not in ('code', 'unknown'):
     done(why='not a code bug (%s: %s) - fallbacks / user action needed, no patch' % (kind, why[:150]))
@@ -42,10 +43,11 @@ def smoke():
     for f in glob.glob('*.py'):
         r = subprocess.run([sys.executable, '-m', 'py_compile', f], capture_output=True, text=True)
         if r.returncode: return False, 'compile %s: %s' % (f, r.stderr[-300:])
-    r = subprocess.run([sys.executable, '-c', 'import heal, yt, long, film, thumb'], capture_output=True, text=True, timeout=120)
+    r = subprocess.run([sys.executable, '-c', 'import heal, yt, long, film, thumb, brain'], capture_output=True, text=True, timeout=120)
     if r.returncode: return False, 'import: ' + r.stderr[-300:]
-    r = subprocess.run([sys.executable, 'heal.py', '--selftest'], capture_output=True, text=True, timeout=300)
-    if r.returncode: return False, 'selftest: ' + (r.stderr or r.stdout)[-300:]
+    for t in ('heal.py', 'brain.py'):
+        r = subprocess.run([sys.executable, t, '--selftest'], capture_output=True, text=True, timeout=300, env=dict(os.environ, BRAIN_T0='', BRAIN_RESTART=''))
+        if r.returncode: return False, 'selftest %s: %s' % (t, (r.stderr or r.stdout)[-300:])
     return True, 'ok'
 
 def apply(reply, text):

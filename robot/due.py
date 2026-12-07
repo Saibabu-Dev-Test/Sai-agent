@@ -37,14 +37,17 @@ for day in (today, tomorrow):
     d = done.get(day, [])
     for kind, slot, hh, mm in JOBS:
         key = '%s%d' % (kind, slot)
-        if key in d or d.count('fail:' + key) >= 3: continue
+        r = (reasons.get(day) or {}).get(key) or {}
+        waits = sum(1 for x in (r.get('history') or []) if not x.get('ok') and x.get('kind') in ('quota', 'auth'))  # YouTube limit / login: not the slot's fault
+        if key in d or d.count('fail:' + key) - waits >= 3: continue
+        late = 2 if (r.get('last') or {}).get('ok') is False else 0  # failed last time -> other due slots go first (one bad slot never blocks the rest)
         ts = slot_ts(day, hh, mm); mins_left = (ts - now) / 60
         if mins_left <= 0:
             if day != today: continue
-            cands.append((0, ts, kind, slot, key, day, 'catch-up (publish now)'))
+            cands.append((0 + late, ts, kind, slot, key, day, 'catch-up (publish now)'))
         else:
             win = AHEAD_MIN['trend'] if key in TRENDING else AHEAD_MIN['long'] if kind == 'long' else AHEAD_MIN['other']
-            if mins_left <= win: cands.append((1, ts, kind, slot, key, day, 'ahead: scheduled public at %02d:%02d IST %s' % (hh, mm, day)))
+            if mins_left <= win: cands.append((1 + late, ts, kind, slot, key, day, 'ahead: scheduled public at %02d:%02d IST %s' % (hh, mm, day)))
 
 if cands:
     _, ts, kind, slot, key, day, why = sorted(cands)[0]

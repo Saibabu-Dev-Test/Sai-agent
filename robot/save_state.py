@@ -27,6 +27,16 @@ def apply(st):
             'run': os.environ.get('GITHUB_RUN_ID', '')}
     if doc: last['doctor'] = {k: doc.get(k) for k in ('result', 'file', 'sha', 'why', 'provider')}; r['doctor'] = r.get('doctor', 0) + int(doc.get('attempts', 0))
     r['last'] = last; r['history'] = (r.get('history') or [])[-5:] + [last]
+    if os.path.exists('/tmp/brain.json'):  # brain memory: which strategy worked / failed per step today (next run starts with what worked)
+        try:
+            b = json.load(open('/tmp/brain.json')).get('steps') or {}
+            mem = r.setdefault('brain', {})
+            for step, strat in b.items():
+                for name, v in strat.items():
+                    m = mem.setdefault(step, {}).setdefault(name, {'ok': 0, 'fail': 0})
+                    m['ok'] += int(v.get('ok', 0)); m['fail'] += int(v.get('fail', 0))
+                    if v.get('err'): m['err'] = v['err'][:160]
+        except Exception as e: print('brain memory not saved', e)
     json.dump(rs, open(os.path.join(st, 'reasons.json'), 'w'), ensure_ascii=False, indent=1)
     sc = None
     if os.path.exists('/tmp/script.json'):

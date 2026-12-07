@@ -10,6 +10,15 @@ Self-test (no network, no upload): python heal.py --selftest"""
 import os, re, json, time, random, subprocess, socket, urllib.parse, urllib.request, urllib.error
 
 DEAD = {}  # provider -> why (this run only)
+# knobs the brain (brain.py) turns for one strategy; defaults = the normal way
+KNOB0 = {'prefer': [], 'lite': False, 'tts_order': None, 'voice_swap': False, 'simple_voice': False, 'img_first': None,
+         'img_scale': 1.0, 'skip_main_img': False, 'no_hook': False, 'no_clips': False, 'fewer': False}
+KNOB = dict(KNOB0)
+
+def _ordered(steps, first):
+    """steps whose name starts with one of `first` go to the front (stable)."""
+    if not first: return steps
+    return sorted(steps, key=lambda s: next((i for i, p in enumerate(first) if s[0].startswith(p)), 99))
 UA = {'User-Agent': 'SaiAgentRobot/1.0 (https://github.com/Saibabu-Dev-Test/Sai-agent)'}  # Wikimedia asks for a real UA
 
 def say(*a): print('[heal]', *a, flush=True)
@@ -100,6 +109,8 @@ def text(prompt, timeout=150):
     steps.append(('pollinations', lambda: http('https://text.pollinations.ai/', json.dumps({'messages': [{'role': 'user', 'content': prompt}], 'model': 'openai'}).encode(), {'Content-Type': 'application/json'}, 180), 3))
     steps.append(('pollinations-gen', lambda: _oa('https://gen.pollinations.ai/v1/chat/completions', '', 'openai', prompt, 180), 3))
     if len(prompt) < 6000: steps.append(('pollinations-get', lambda: http('https://text.pollinations.ai/' + urllib.parse.quote(prompt[:6000]) + '?model=openai', timeout=180), 2))
+    if KNOB.get('lite'): steps = [s for s in steps if re.search(r'8b|20b|lite|pollinations', s[0])] or steps
+    steps = _ordered(steps, KNOB.get('prefer'))
     try: return chain(steps, 'text')
     except RuntimeError:
         say('text: every provider failed once, waiting 60s for free limits, last try'); time.sleep(60)
@@ -189,11 +200,14 @@ def art_card(f, w, h):
 
 def image(prompt, f, w, h, skip_first=True):
     """Backup pictures when the main free picture service is busy. Always returns a picture."""
+    k = KNOB.get('img_scale') or 1.0
+    if k < 1: w, h = max(256, int(w * k) // 16 * 16), max(256, int(h * k) // 16 * 16)  # smaller + faster; the video frame stays full size
     steps = [] if skip_first else [('pollinations-img', lambda: _pol(prompt, f, w, h, 'flux'), 2)]
     steps += [('pollinations-turbo', lambda: _pol(prompt, f, w, h, 'turbo'), 2),
               ('hf-flux-space', lambda: _hf_space(prompt, f, w, h), 1),
               ('ai-horde', lambda: _horde(prompt, f, w, h), 1),
               ('wikimedia', lambda: _commons(prompt, f, w, h), 2)]
+    steps = _ordered(steps, [KNOB['img_first']] if KNOB.get('img_first') else [])
     try: return chain(steps, 'image')
     except Exception as e: say(str(e)[:200]); return art_card(f, w, h)
 
@@ -208,7 +222,7 @@ def tts(text, voice, out):
     def espeak():
         wav = out + '.wav'; subprocess.run(['espeak-ng', '-v', voice[:2], '-s', '150', '-w', wav, text[:20000]], check=True, capture_output=True)
         subprocess.run(['ffmpeg', '-y', '-i', wav, '-ar', '44100', '-b:a', '128k', out], check=True, capture_output=True); return out
-    return chain([('edge-tts', edge, 3), ('gtts', gtts, 3), ('espeak-ng', espeak, 1)], 'voice')
+    return chain(_ordered([('edge-tts', edge, 3), ('gtts', gtts, 3), ('espeak-ng', espeak, 1)], KNOB.get('tts_order')), 'voice')
 
 # ---------------- video ----------------
 def _dur(f):
@@ -333,7 +347,7 @@ def text_card(lines, f, w, h, code='te', seed=None):
 
 # ---------------- clear still-picture video (NO zoom / pan: pictures stay still and fully visible) ----------------
 # Quality: x264 high profile, yuv420p, CRF 19, preset medium (VIDEO_PRESET / VIDEO_CRF env to change), AAC 192k, +faststart.
-CRF = os.environ.get('VIDEO_CRF', '19'); PRESET = os.environ.get('VIDEO_PRESET', 'medium')
+CRF = os.environ.get('VIDEO_CRF', '19'); PRESET = os.environ.get('VIDEO_PRESET', 'medium'); KNOB0['preset'] = PRESET
 MAX_UP = 2.0  # never blow a small picture up more than 2x (no blurry stretching); the rest of the frame = blurred copy
 
 def enc(fps):
@@ -521,6 +535,7 @@ def selftest():
     assert not video_ok(r, 120)[0], 'short-length check broken'
     assert classify('x\nREASON: auth | bad\n')[0] == 'auth'
     assert classify('Traceback (most recent call last):\nNameError: name x is not defined')[0] == 'code'
+    KNOB['prefer'] = ['gemini']; assert _ordered([('groq:a', 0, 1), ('gemini:b', 0, 1)], KNOB['prefer'])[0][0] == 'gemini:b'; KNOB.clear(); KNOB.update(KNOB0)
     print('heal selftest ok'); return True
 
 if __name__ == '__main__':
