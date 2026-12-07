@@ -705,6 +705,104 @@
      }
     }
    }
+  },
+  "short4": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": false,
+     "kind": "length",
+     "msg": "video length 96.4s is under the 120s minimum (voice 96s) - NOT uploaded",
+     "ts": 1796677290,
+     "time": "2026-12-08 02:31",
+     "run": "47913520533",
+     "doctor": {
+      "result": "skipped",
+      "file": null,
+      "sha": null,
+      "why": "not a code bug (length: video length 96.4s is under the 120s minimum (voice 96s) - NOT uploaded) - fallbacks / user action needed, no patch",
+      "provider": null
+     }
+    }
+   ],
+   "last": {
+    "ok": false,
+    "kind": "length",
+    "msg": "video length 96.4s is under the 120s minimum (voice 96s) - NOT uploaded",
+    "ts": 1796677290,
+    "time": "2026-12-08 02:31",
+    "run": "47913520533",
+    "doctor": {
+     "result": "skipped",
+     "file": null,
+     "sha": null,
+     "why": "not a code bug (length: video length 96.4s is under the 120s minimum (voice 96s) - NOT uploaded) - fallbacks / user action needed, no patch",
+     "provider": null
+    }
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "images": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "animation": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 0,
+      "fail": 1,
+      "err": "SystemExit(6)"
+     },
+     "no-clips": {
+      "ok": 0,
+      "fail": 1,
+      "err": "SystemExit(6)"
+     },
+     "fast-encode": {
+      "ok": 0,
+      "fail": 1,
+      "err": "SystemExit(6)"
+     },
+     "no-hook": {
+      "ok": 0,
+      "fail": 1,
+      "err": "SystemExit(6)"
+     },
+     "fewer-pictures": {
+      "ok": 0,
+      "fail": 1,
+      "err": "SystemExit(6)"
+     },
+     "simple-slideshow": {
+      "ok": 0,
+      "fail": 1,
+      "err": "SystemExit(6)"
+     },
+     "doctor": {
+      "ok": 0,
+      "fail": 1,
+      "err": "RuntimeError: doctor: not a code bug (length: video length 96.4s is under the 120s minimum (voice 96s) - NOT uploaded) - fallbacks / user action needed, no patc"
+     }
+    }
+   }
   }
  }
 }
