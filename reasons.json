@@ -882,20 +882,35 @@
       "why": "not a code bug (length: video length 99.5s is under the 120s minimum (voice 99s) - NOT uploaded) - fallbacks / user action needed, no patch",
       "provider": null
      }
+    },
+    {
+     "ok": false,
+     "kind": "provider",
+     "msg": "brain: step script failed with every strategy (default, groq-first, gemini-first, openrouter-first, lite-models, pollinations-first, wait-retry, doctor)",
+     "ts": 1796684126,
+     "time": "2026-12-08 04:25",
+     "run": "47938210446",
+     "doctor": {
+      "result": "skipped",
+      "file": null,
+      "sha": null,
+      "why": "not a code bug (provider: brain: step script failed with every strategy (default, groq-first, gemini-first, openrouter-first, lite-models, pollinations-first, wait-retry, docto) - fallbacks / user action needed, no patch",
+      "provider": null
+     }
     }
    ],
    "last": {
     "ok": false,
-    "kind": "length",
-    "msg": "video length 99.5s is under the 120s minimum (voice 99s) - NOT uploaded",
-    "ts": 1796678739,
-    "time": "2026-12-08 02:55",
-    "run": "47918107862",
+    "kind": "provider",
+    "msg": "brain: step script failed with every strategy (default, groq-first, gemini-first, openrouter-first, lite-models, pollinations-first, wait-retry, doctor)",
+    "ts": 1796684126,
+    "time": "2026-12-08 04:25",
+    "run": "47938210446",
     "doctor": {
      "result": "skipped",
      "file": null,
      "sha": null,
-     "why": "not a code bug (length: video length 99.5s is under the 120s minimum (voice 99s) - NOT uploaded) - fallbacks / user action needed, no patch",
+     "why": "not a code bug (provider: brain: step script failed with every strategy (default, groq-first, gemini-first, openrouter-first, lite-models, pollinations-first, wait-retry, docto) - fallbacks / user action needed, no patch",
      "provider": null
     }
    },
@@ -903,7 +918,43 @@
     "script": {
      "default": {
       "ok": 1,
-      "fail": 0
+      "fail": 1,
+      "err": "RuntimeError: script failed"
+     },
+     "groq-first": {
+      "ok": 0,
+      "fail": 1,
+      "err": "RuntimeError: script failed"
+     },
+     "gemini-first": {
+      "ok": 0,
+      "fail": 1,
+      "err": "RuntimeError: script failed"
+     },
+     "openrouter-first": {
+      "ok": 0,
+      "fail": 1,
+      "err": "RuntimeError: script failed"
+     },
+     "lite-models": {
+      "ok": 0,
+      "fail": 1,
+      "err": "RuntimeError: script failed"
+     },
+     "pollinations-first": {
+      "ok": 0,
+      "fail": 1,
+      "err": "RuntimeError: script failed"
+     },
+     "wait-retry": {
+      "ok": 0,
+      "fail": 1,
+      "err": "RuntimeError: script failed"
+     },
+     "doctor": {
+      "ok": 0,
+      "fail": 1,
+      "err": "RuntimeError: doctor: not a code bug (provider: script failed) - fallbacks / user action needed, no patch"
      }
     },
     "voice": {
