@@ -590,22 +590,23 @@
       "why": "not a code bug (quota: YouTube daily limit still active (until 2026-12-07 21:57 UTC). Video saved; it is uploaded automatically after the reset.) - fallbacks / user action needed, no patch",
       "provider": null
      }
+    },
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded after the YouTube limit reset (public 2026-12-08T14:30:00Z UTC)",
+     "ts": 1796682574,
+     "time": "2026-12-08 03:59",
+     "run": "47931205070"
     }
    ],
    "last": {
-    "ok": false,
-    "kind": "quota",
-    "msg": "YouTube daily limit (uploadLimitExceeded): video kept, uploads automatically after 2026-12-08 03:27 IST",
-    "ts": 1796672679,
-    "time": "2026-12-08 01:14",
-    "run": "47896654154",
-    "doctor": {
-     "result": "skipped",
-     "file": null,
-     "sha": null,
-     "why": "not a code bug (quota: YouTube daily limit still active (until 2026-12-07 21:57 UTC). Video saved; it is uploaded automatically after the reset.) - fallbacks / user action needed, no patch",
-     "provider": null
-    }
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded after the YouTube limit reset (public 2026-12-08T14:30:00Z UTC)",
+    "ts": 1796682574,
+    "time": "2026-12-08 03:59",
+    "run": "47931205070"
    },
    "brain": {
     "script": {
