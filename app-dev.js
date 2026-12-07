@@ -825,11 +825,12 @@ const msgsEl = () => $('#msgs');
 function bubble(m) {
   const d = document.createElement('div');
   d.className = 'msg ' + (m.role === 'user' ? 'user' : m.role === 'sys' ? 'sys' : 'bot');
-  if (m.role === 'user') { d.textContent = m.content; (m.thumbs || []).forEach((u) => { const im = document.createElement('img'); im.className = 'gen'; im.src = u; im.alt = 'photo'; d.appendChild(im); }); }
+  if (m.role === 'user') { d.textContent = m.content; if (m.replyQ) { const q = document.createElement('span'); q.className = 'rq'; q.textContent = '↩️ ' + m.replyQ; d.insertBefore(q, d.firstChild); } (m.thumbs || []).forEach((u) => { const im = document.createElement('img'); im.className = 'gen'; im.src = u; im.alt = 'photo'; d.appendChild(im); }); }
   else d.innerHTML = md(m.content);
   (m.images || []).forEach((u) => addImg(d, u, !m.t || now() - m.t < 15 * 60000));
   if (m.role === 'assistant' && m.via) { const mt = document.createElement('div'); mt.className = 'meta'; mt.textContent = m.via; d.appendChild(mt); }
   d._m = m;
+  if (m.role === 'user' || m.role === 'assistant') { const rb = document.createElement('button'); rb.type = 'button'; rb.className = 'reply-btn core-reply'; rb.title = 'Reply'; rb.textContent = '↩️'; rb.onclick = (e) => { e.stopPropagation(); setReply(m); }; d.appendChild(rb); }
   try { (typeof PLUG !== 'undefined' ? PLUG.hooks.bubble : []).forEach((fn) => { try { fn(d, m); } catch (_) {} }); } catch (_) {}
   return d;
 }
@@ -883,6 +884,16 @@ async function wikiPhoto(name) {
 }
 /* ===== Message tools (core): tap a message -> Copy / Translate / Edit / Delete, right on that message ===== */
 let editAt = null;
+let replyTo = null; // WhatsApp-style reply: the whole message being replied to
+function setReply(m) {
+  replyTo = m || null;
+  let b = document.getElementById('replyBar');
+  if (!b) { const inp = $('#inp'); const row = inp && inp.parentElement; if (!row || !row.parentElement) return;
+    if (!document.getElementById('replyCss')) { const st = document.createElement('style'); st.id = 'replyCss'; st.textContent = '#replyBar{display:none;align-items:center;gap:8px;margin:0 10px 6px;padding:6px 10px;border-left:3px solid var(--acc);background:var(--bg2);border-radius:8px;font-size:13px}#replyBar.on{display:flex}#replyBar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut)}#replyBar b{color:var(--acc);margin-right:4px}#replyBar button{background:none;border:0;color:var(--fg);font-size:16px;cursor:pointer}.rq{display:block;font-size:12px;opacity:.75;border-left:3px solid var(--acc);padding:2px 8px;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'; document.head.appendChild(st); }
+    b = document.createElement('div'); b.id = 'replyBar'; b.innerHTML = '<span></span><button type="button" title="Cancel">✕</button>'; row.parentElement.insertBefore(b, row); b.querySelector('button').onclick = () => setReply(null); }
+  if (replyTo) { const who = replyTo.role === 'user' ? 'Meeru' : 'Sai Agent'; b.querySelector('span').innerHTML = '<b>↩️ ' + who + '</b>' + esc(String(replyTo.content || '').replace(/\s+/g, ' ').slice(0, 120)); b.classList.add('on'); try { $('#inp').focus(); } catch (_) {} }
+  else b.classList.remove('on');
+}
 function msgToolsCss() {
   if (document.getElementById('saiMtCss')) return;
   const st = document.createElement('style'); st.id = 'saiMtCss';
@@ -965,6 +976,7 @@ async function send(textIn) {
     if (!im && /^\/(edit|vfx)\b/i.test(text)) { addSys('📎 Mundu photo attach cheyyandi, taruvata `/edit background ni beach ga marchu` ani rayandi.'); return; } }
   if (text.startsWith('/') && !attach.length) { const handled = await command(text); if (handled) return; }
   const um = { role: 'user', content: text || '(photo)', t: now() };
+  if (replyTo && textIn == null) { um.replyQ = String(replyTo.content || '').replace(/\s+/g, ' ').slice(0, 300); um.replyRole = replyTo.role; setReply(null); }
   let vision = false;
   if (attach.length) {
     const imgs = attach.filter((a) => a.type === 'img'), files = attach.filter((a) => a.type === 'file');
@@ -981,7 +993,8 @@ async function ask(vision, aopt) {
   aopt = aopt || {};
   const hist = chat.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-16).map((m) => {
     if (m._full && m._full.length) return { role: m.role, content: [{ type: 'text', text: m.content }].concat(m._full.map((u) => ({ type: 'image_url', image_url: { url: u } }))) };
-    return { role: m.role, content: m.content + (m.thumbs ? ' [photo pampanu]' : '') };
+    const rq = m.replyQ ? '[Replying to ' + (m.replyRole === 'user' ? 'my earlier message' : 'your earlier message') + ': "' + m.replyQ + '"]\n' : '';
+    return { role: m.role, content: rq + m.content + (m.thumbs ? ' [photo pampanu]' : '') };
   });
   const messages = [{ role: 'system', content: systemPrompt() + langRule() }].concat(hist);
   const d = document.createElement('div'); d.className = 'msg bot cursor';
@@ -1579,9 +1592,9 @@ function drawerBoot() {
   h.insertBefore(b, h.firstChild);
   // floating New chat button: right edge, middle of the screen
   if (!document.getElementById('bNewChat')) {
-    const st2 = document.createElement('style'); st2.textContent = '#bNewChat{position:fixed;right:10px;top:50%;transform:translateY(-50%);z-index:15;width:46px;height:46px;border-radius:50%;border:1px solid var(--bd);background:var(--bg2);color:var(--fg);font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer;opacity:.92}#bNewChat:active{transform:translateY(-50%) scale(.92)}'; document.head.appendChild(st2);
-    const nb = document.createElement('button'); nb.id = 'bNewChat'; nb.title = 'New chat'; nb.setAttribute('aria-label', 'New chat'); nb.textContent = '✏️';
-    nb.onclick = () => { if (busy) return; newChat(); toast('✏️ New chat'); };
+    const st2 = document.createElement('style'); st2.textContent = '#msgs{padding-right:58px}#bNewChat{position:fixed;right:8px;top:50%;transform:translateY(-50%);z-index:15;width:44px;height:44px;border-radius:50%;border:1px solid var(--bd);background:var(--bg2);color:var(--fg);font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer;opacity:.92}#bNewChat:active{transform:translateY(-50%) scale(.92)}.msg .reply-btn{float:right;background:transparent;border:none;cursor:pointer;opacity:.7;font-size:.9em;margin-left:6px;color:var(--acc)}.rq{display:block;font-size:12px;opacity:.75;border-left:3px solid var(--acc);padding:2px 8px;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'; document.head.appendChild(st2);
+    const nb = document.createElement('button'); nb.id = 'bNewChat'; nb.title = 'New chat'; nb.setAttribute('aria-label', 'New chat'); nb.textContent = '➕';
+    nb.onclick = () => { if (busy) return; newChat(); toast('➕ New chat'); };
     document.body.appendChild(nb);
   }
   // swipe from left edge opens it
