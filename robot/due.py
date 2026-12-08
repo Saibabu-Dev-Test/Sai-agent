@@ -1,4 +1,4 @@
-"""Self-healing scheduler that WORKS AHEAD. Every wake-up it picks ONE video to make:
+"""TECH channel scheduler (5 videos a day, IST, from 2026-12-09). Self-healing scheduler that WORKS AHEAD. Every wake-up it picks ONE video to make:
 1. catch-up: a slot of today whose time already passed and is not done -> made now, published right away;
 2. otherwise the next not-done slot of today/tomorrow (in time order) that is inside its make-ahead window.
    It is uploaded as private with publishAt = slot time, so YouTube makes it public exactly on time even if GitHub is slow.
@@ -9,9 +9,12 @@ YouTube daily upload limit: the finished video is kept (pending.json on the stat
 the slot is marked 'pending:<key>' (not made again, tries not used) and the first wake-up after the reset uploads it (kind=pending).
 While the limit is known to be active, limit.json tells the make step to queue new videos without calling YouTube."""
 import json, os, time, subprocess
-JOBS = [('long', 0, 7, 0), ('short', 0, 9, 0), ('short', 1, 12, 0), ('short', 2, 15, 0), ('short', 3, 18, 0), ('long', 1, 19, 0), ('film', 0, 20, 0), ('series', 0, 20, 30), ('short', 4, 21, 0), ('short', 5, 22, 0)]
-TRENDING = {'short1', 'short2', 'short3'}
-AHEAD_MIN = {'trend': 180, 'long': 480, 'other': 1200}
+# TECH channel (IST): 08:00 Mobiles Short (Godavari) | 12:00 AI Short (Hyderabad) | 16:00 Cars/EV Short (Godavari)
+# 19:00 Tech-for-humans Short (Hyderabad, rotates a-e) | 21:00 tech roundup long video (dialect alternates by day). See tech.py / topics.py.
+JOBS = [('short', 0, 8, 0), ('short', 1, 12, 0), ('short', 2, 16, 0), ('short', 3, 19, 0), ('long', 0, 21, 0)]
+START_DAY = '2026-12-09'  # the tech schedule starts here (2026-12-08 already had its uploads)
+TRENDING = {'short0', 'short1', 'short2', 'short3'}  # news: made at most 3 h ahead so it stays fresh
+AHEAD_MIN = {'trend': 180, 'long': 240, 'other': 240}
 IST = 19800
 now = time.time(); today = time.strftime('%Y-%m-%d', time.gmtime(now + IST)); tomorrow = time.strftime('%Y-%m-%d', time.gmtime(now + IST + 86400))
 
@@ -56,6 +59,7 @@ for day, keys in reasons.items():
 
 cands = []
 for day in (today, tomorrow):
+    if day < START_DAY: continue
     d = done.get(day, [])
     for kind, slot, hh, mm in JOBS:
         key = '%s%d' % (kind, slot)
@@ -75,15 +79,5 @@ if cands:
     _, ts, kind, slot, key, day, why = sorted(cands)[0]
     print('due', kind, slot, day, '|', why)
     out(kind=kind, slot=slot, key=key, today=day, publish=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(ts)))
-else:
-    # nothing scheduled right now -> make the creator's own story/idea from the app (oldest queued first)
-    import glob
-    q = []
-    for f in glob.glob('stories/*.json'):
-        try: s = json.load(open(f))
-        except Exception: continue
-        if s.get('status') == 'queued' and s.get('fails', 0) < 3: q.append((s.get('created', ''), s.get('id') or f[8:-5]))
-    if q:
-        sid = sorted(q)[0][1]; print('creator story due', sid)
-        out(kind='story', slot=0, key='story:' + sid, story=sid, today=today, publish='')
-    else: print('nothing due', today, time.strftime('%H:%M', time.gmtime(now + IST)))
+else:  # creator stories are disabled (tech-only channel)
+    print('nothing due', today, time.strftime('%H:%M', time.gmtime(now + IST)))

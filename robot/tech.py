@@ -1,0 +1,751 @@
+"""Sai Agent TECH channel - daily Telugu tech news Shorts + one long roundup (all free).
+08:00 Mobiles Short (Godavari) | 12:00 AI Short (Hyderabad) | 16:00 Cars/EV Short (Godavari) | 19:00 Tech-for-humans Short (Hyderabad,
+rotates a-e: human-helping tech / miracle science / fitness & nutrition / remedies vs science / health tips for girls & boys) | 21:00 long roundup.
+News: free RSS only (topics.py). FACTS ONLY from the fetched source text: any sentence with a number / price / spec / date / ancient-text name
+the source lacks is deleted. Visuals: real copyright-free video clips only (Pexels -> Pixabay -> Wikimedia Commons CC0/PD/CC BY), normal speed,
+scale-and-crop to fill, hard cuts, NO zoom / pan / Ken Burns, English product label per segment. Voice: per-sentence edge-tts te-IN, voiced per
+segment; a Short is expanded until it is >= 120 s and never uploaded under 120 s.
+  python tech.py short [--slot N] [--sub a-e] [--dialect hyderabad|godavari] [--no-upload] [--out file]
+  python tech.py long  [--no-upload]
+  python tech.py --selftest   (no network)"""
+import os, re, sys, json, time, math, random, shutil, subprocess, html, urllib.parse, email.utils, datetime as dt
+import xml.etree.ElementTree as ET
+import heal
+from topics import (FEEDS, GN, TOPICS, HUMANS, SEEDS, HUMAN_CLIPS, SLOTS, DIALECTS, TECH_KW, SKIP_KW, SAFE_REMEDIES,
+                    DISCLAIMER_TE, SEVERE_TE, PREG_TE, DISCLAIMER_EN)
+
+MOZ = {'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36'}
+SHORT_MIN, SHORT_MAX, SHORT_GOAL = 120.0, 172.0, 140.0
+LONG_MIN = 240.0
+GAP = 0.45  # pause between segments
+VOICES = {'godavari': 'te-IN-ShrutiNeural', 'hyderabad': 'te-IN-MohanNeural'}
+USED_NEW = '/tmp/news_used_new.json'
+SCRIPT_TXT = '/tmp/tech_script.txt'
+
+def say(*a): print('[tech]', *a, flush=True)
+
+def day_index():
+    td = os.environ.get('TARGET_DAY', '').strip()
+    base = time.mktime(time.strptime('2026-12-09', '%Y-%m-%d'))  # day 0 of the tech channel
+    if re.match(r'\d{4}-\d{2}-\d{2}$', td): return int(round((time.mktime(time.strptime(td, '%Y-%m-%d')) - base) / 86400))
+    return int((time.time() + 19800 - (base - time.timezone)) // 86400)
+
+# ---------------- news (free RSS) ----------------
+def strip_html(s):
+    s = re.sub(r'(?is)<(script|style|figure|figcaption|noscript)[^>]*>.*?</\1>', ' ', s or '')
+    return re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', s))).strip()
+
+def _t(el, *names):
+    for c in el:
+        if c.tag.split('}')[-1] in names:
+            if c.tag.split('}')[-1] == 'link' and c.get('href'): return c.get('href')
+            if (c.text or '').strip(): return c.text.strip()
+    return ''
+
+def _ts(s):
+    if not s: return 0
+    try: return email.utils.parsedate_to_datetime(s).timestamp()
+    except Exception: pass
+    try: return dt.datetime.fromisoformat(s.strip().replace('Z', '+00:00')).timestamp()
+    except Exception: return 0
+
+def parse_feed(xml, src):
+    """RSS 2.0 and Atom -> [{title, link, text, ts, source}] (text = longest of description / content)."""
+    try: root = ET.fromstring(xml.encode('utf-8') if isinstance(xml, str) else xml)
+    except Exception as e: say('feed parse fail', src, str(e)[:80]); return []
+    out = []
+    for it in [x for x in root.iter() if x.tag.split('}')[-1] in ('item', 'entry')]:
+        title = strip_html(_t(it, 'title')); link = _t(it, 'link') or _t(it, 'guid', 'id')
+        texts = [strip_html(c.text or '') for c in it if c.tag.split('}')[-1] in ('description', 'encoded', 'content', 'summary')]
+        source = _t(it, 'source') or src
+        if src.startswith('gn'):  # Google News: "Headline - Publisher"
+            m = re.match(r'(.*)\s+-\s+([^-]{2,60})$', title)
+            if m: title, source = m.group(1).strip(), m.group(2).strip()
+            texts = [title]
+        if not title or not link: continue
+        out.append({'title': title, 'link': link.strip(), 'text': max(texts or [''], key=len)[:6000], 'ts': _ts(_t(it, 'pubDate', 'published', 'updated', 'date')),
+                    'source': NAMES.get(src, source)})
+    return out
+
+NAMES = {'verge': 'The Verge', 'verge-ai': 'The Verge', 'verge-tech': 'The Verge', 'verge-transport': 'The Verge', 'engadget': 'Engadget',
+         'gadgets360': 'Gadgets 360', 'androidauthority': 'Android Authority', '9to5google': '9to5Google', '9to5mac': '9to5Mac', 'gizmochina': 'Gizmochina',
+         'ars-gadgets': 'Ars Technica', 'electrek': 'Electrek', 'rushlane': 'RushLane', 'motorbeam': 'MotorBeam', 'techcrunch': 'TechCrunch',
+         '91mobiles': '91mobiles', 'venturebeat': 'VentureBeat', 'gsmarena': 'GSMArena', 'sd-health': 'ScienceDaily', 'sd-science': 'ScienceDaily',
+         'sd-fitness': 'ScienceDaily', 'sd-nutrition': 'ScienceDaily', 'medicalxpress': 'Medical Xpress', 'who': 'WHO'}
+
+_FEED_CACHE = {}
+def feed(name_or_url, src=None):
+    url = FEEDS.get(name_or_url, name_or_url); src = src or name_or_url
+    if url in _FEED_CACHE: return _FEED_CACHE[url]
+    try: items = parse_feed(heal.http(url, headers=MOZ, timeout=25), src)
+    except Exception as e: say('feed skip', src, heal.short_err(e)[:100]); items = []
+    _FEED_CACHE[url] = items; return items
+
+def gnews(q, days=2):
+    return feed(GN + urllib.parse.quote('%s when:%dd' % (q, days)), 'gn:' + q)
+
+def page_text(url, cap=5000):
+    """Article / guide page body text (paragraphs + list items), for facts only."""
+    try: h = heal.http(url, headers=MOZ, timeout=25)
+    except Exception as e: say('page skip', url[:80], heal.short_err(e)[:80]); return ''
+    h = re.sub(r'(?is)<(script|style|nav|footer|header|aside|form|noscript)[^>]*>.*?</\1>', ' ', h)
+    parts = [strip_html(x) for x in re.findall(r'(?is)<(?:p|li|h2|h3)[^>]*>(.*?)</(?:p|li|h2|h3)>', h)]
+    parts = [p for p in parts if len(p) > 25 and not re.search(r'cookie|subscribe|newsletter|sign up|javascript|all rights reserved', p, re.I)]
+    return ' '.join(dict.fromkeys(parts))[:cap]
+
+def norm_key(t): return ' '.join(re.findall(r'[a-z0-9]{3,}', (t or '').lower())[:8])
+
+def load_used():
+    f = os.environ.get('NEWS_USED_FILE')
+    try:
+        if f and os.path.exists(f): data = json.load(open(f))
+        else: data = json.loads(subprocess.run(['git', 'show', 'origin/state:news_used.json'], capture_output=True, text=True, timeout=60).stdout or '[]')
+    except Exception: data = []
+    return {x.get('link') for x in data if isinstance(x, dict)} | {x.get('key') for x in data if isinstance(x, dict)}
+
+def is_tech(text): return bool(re.search(TECH_KW, text or '', re.I))
+
+def gather(feeds, queries, kw, used, hours=36, max_days=None, need=3):
+    """Fresh items matching kw from the feeds + Google News searches; newest and richest first; deduped against used + each other."""
+    now = time.time(); seen = set(); out = []
+    pool = []
+    for f in feeds: pool += feed(f)
+    for q in queries: pool += gnews(q, max(2, int(math.ceil(hours / 24))))
+    for windows in ([hours] + ([max_days * 24] if max_days else [])):
+        for it in pool:
+            k = norm_key(it['title'])
+            if it['link'] in used or k in used or k in seen or it['link'] in seen: continue
+            if it['ts'] and now - it['ts'] > windows * 3600: continue
+            blob = it['title'] + ' ' + it['text'][:600]
+            if not re.search(kw, blob, re.I) or re.search(SKIP_KW, it['title'], re.I): continue
+            seen.add(k); seen.add(it['link']); out.append(it)
+        if len(out) >= need: break
+        if max_days and windows == hours and queries:  # nothing fresh enough: widen Google News too
+            for q in queries: pool += gnews(q, max_days)
+    out.sort(key=lambda x: (-min(len(x['text']), 1500) // 300, -x['ts']))
+    return out
+
+def enrich(it):
+    """Make sure an item carries real source text: feed text, else the article page (never for Google News redirect links)."""
+    if len(it.get('text', '')) < 500 and 'news.google.com' not in it['link']:
+        t = page_text(it['link'])
+        if len(t) > len(it.get('text', '')): it['text'] = t
+    it['text'] = (it['title'] + '. ' + it.get('text', ''))[:5000]
+    return it
+
+# ---------------- reliable health / ancient sources ----------------
+def wiki(title, focus=None, cap=4000):
+    try:
+        j = json.loads(heal.http('https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&redirects=1&format=json&titles=' + urllib.parse.quote(title), timeout=30))
+        p = next(iter(j['query']['pages'].values())); t = p.get('extract') or ''
+    except Exception as e: say('wiki fail', title, heal.short_err(e)[:80]); return None
+    if focus:  # paragraphs about traditional / ancient use first
+        paras = [x for x in t.split('\n') if x.strip()]
+        hit = [x for x in paras if re.search(focus, x, re.I)]
+        t = '\n'.join(paras[:2] + hit)
+    if len(t) < 200: return None
+    return {'title': p.get('title', title), 'link': 'https://en.wikipedia.org/wiki/' + urllib.parse.quote(p.get('title', title).replace(' ', '_')),
+            'text': t[:cap], 'source': 'Wikipedia', 'ts': time.time()}
+
+def pubmed(term, n=1):
+    """Real PubMed studies (NCBI E-utilities, free, no key): title + abstract + link."""
+    out = []
+    try:
+        ids = json.loads(heal.http('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&sort=relevance&retmax=%d&term=%s' %
+                                   (n + 2, urllib.parse.quote(term + ' AND hasabstract')), timeout=30))['esearchresult']['idlist']
+    except Exception as e: say('pubmed search fail', heal.short_err(e)[:80]); return out
+    for pid in ids:
+        if len(out) >= n: break
+        try:
+            t = heal.http('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&rettype=abstract&retmode=text&id=' + pid, timeout=30)
+            t = re.sub(r'\s+', ' ', t).strip()
+            if len(t) < 400: continue
+            title = re.split(r'(?<=\.)\s', re.sub(r'^\d+\.\s*', '', t).split('. ', 1)[1] if '. ' in t else t)[0][:200]
+            out.append({'title': title, 'link': 'https://pubmed.ncbi.nlm.nih.gov/%s/' % pid, 'text': t[:4500], 'source': 'PubMed (NIH)', 'ts': time.time()})
+            time.sleep(0.4)
+        except Exception as e: say('pubmed fetch fail', pid, heal.short_err(e)[:80])
+    return out
+
+# ---------------- script ----------------
+STYLE = ('Write in Telugu script, simple spoken Telugu like a friend explaining over chai. Short sentences (5-12 words), one idea per sentence. '
+         'Common English words people say in Telugu (phone, battery, camera, AI, app, charging, update, study) can stay, written in Telugu script. '
+         'No bookish words, no lists, no headings, no emojis, no brackets, no stage directions. Must sound like a real person, not an AI. ')
+FACTS = ('FACTS RULE (very strict): use ONLY facts written in the SOURCE TEXT. Do not add any number, price, spec, date, name, place, quote or claim that is not in it. '
+         'Write every number with digits exactly as in the source (e.g. 5000 mAh, 2026, 12 GB). If the source says it is in trials, testing, a prototype, '
+         'not yet available, or only in some countries, say that clearly. If something is not clear in the source, do not guess. ')
+SAFE = ('HEALTH SAFETY (YouTube medical policy): never say "zero side effects", "100%%", "cure" or "cures all"; say "help chestundi" / "relief istundi" only '
+        'as far as the source shows. Never tell people to stop or change medicine, never give medicine or supplement doses (no mg, no capsules). '
+        'Say clearly what is proven and what is not proven. ')
+
+def dialect_rules(d): return DIALECTS[d]['how'] + STYLE
+
+def _source_block(it): return 'SOURCE (%s, %s):\n<<<%s>>>' % (it['source'], it['link'], it['text'][:4500])
+
+ROLE = {
+    'news': 'Explain this ONE news item: what it is, its key features, and the real benefits for normal people (only those the source states). '
+            'Mention the source name once (e.g. "%s report prakaram").',
+    'ancient': 'This is the TRADITION part about %s. Say what ancient texts / Ayurveda / Siddha / grandmother remedies say ONLY where the source says it; '
+               'say "puratana granthallo ila rasaru" only if the source names an ancient text, and name the text (and chapter) only if the source gives it. '
+               'If the source describes how it is traditionally prepared or used, explain those steps one by one exactly as the source says (ingredients, how it is made, how it is used) '
+               'but WITHOUT any amounts or doses. If the source gives no preparation, do not invent one. Then say clearly this is tradition, and science is checked next. '
+               'Only common kitchen / household remedies; nothing for serious diseases (cancer, diabetes, heart).',
+    'study': 'This is the SCIENCE part: explain what this real study (PubMed) found, in simple words, e.g. "oka study lo ... relief ichindi". Say the kind of study and its limits '
+             'if the abstract says them (small, more research needed). If it shows no clear benefit, say "idi tradition, science inka prove cheyyaledu". No doses.',
+    'guide': 'Explain this health guidance for young people simply and respectfully (general audience, non-sexual): what it is, what helps, and when to see a doctor, '
+             'only from the source.',
+    'pregnancy': 'Explain this pregnancy comfort guidance ONLY with the general comfort measures the source gives (rest, posture, gentle approved exercise, hydration, '
+                 'small meals, warm (not hot) compress). NEVER mention herbs, ayurveda, ancient remedies, supplements or medicines. Tell viewers to consult their gynecologist, '
+                 'and list the red-flag symptoms from the source for which they must see a doctor immediately.',
+}
+
+def seg_prompt(it, dialect, words, role='news', topic=''):
+    r = ROLE[role] % (it['source'],) if role == 'news' else ROLE[role] % (it.get('label') or topic,) if role == 'ancient' else ROLE[role]
+    return ('You write one part of a Telugu YouTube video (%s).\n%s\n%s\n%s%s%s\nAbout %d words.\n'
+            'Reply ONLY JSON: {"label": "English name of the product / tech / topic as in the source, max 4 words", '
+            '"visual": "3 different English stock-video search terms (1-3 words each, generic scenes, no brand names, no logos), comma separated", '
+            '"text": "the spoken narration"}' %
+            (topic, _source_block(it), r, dialect_rules(dialect), FACTS, SAFE if it.get('health') else '', words))
+
+NUM_RE = r'\d+(?:[.,]\d+)*'
+TE_MONTHS = {'జనవరి': 'jan', 'ఫిబ్రవరి': 'feb', 'మార్చి': 'mar', 'ఏప్రిల్': 'apr', 'జూన్': 'jun', 'జూలై': 'jul', 'ఆగస్టు': 'aug', 'సెప్టెంబర్': 'sep',
+             'అక్టోబర్': 'oct', 'నవంబర్': 'nov', 'డిసెంబర్': 'dec'}
+BIG_WORDS = r'లక్ష|కోటి|కోట్ల|వేల\b|వెయ్యి|శాతం|million|billion|crore|lakh|percent'
+ANCIENT = {'చరక': 'charaka', 'సుశ్రుత': 'sushruta', 'అష్టాంగ': 'ashtanga', 'సిద్ధ': 'siddha', 'ఆయుర్వేద': 'ayurved', 'పతంజలి': 'patanjali',
+           'Charaka': 'charaka', 'Sushruta': 'sushruta', 'Ashtanga': 'ashtanga', 'Siddha': 'siddha', 'Ayurved': 'ayurved'}
+BANNED = (r'zero side|no side effect|100\s*%|\bcures?\b|cure all|క్యూర్|నయం అవుతుంది|పూర్తిగా నయం|పూర్తిగా తగ్గిపోతుంది|సైడ్ ఎఫెక్ట్స్ (?:ఉండవు|లేవు|ఏమీ)|'
+          r'మందులు? (?:ఆపే|మానే|ఆపండి|మానండి)|stop (?:your )?medic|ఎలాంటి ప్రమాదం లేదు|')
+DOSE = r'\bmg\b|milligram|మిల్లీగ్రా|ఎంజీ|గ్రాము|గ్రాముల|capsule|క్యాప్సూల్|టాబ్లెట్|\bdose|డోస్|డోసు'
+PREG_BAN = r'అల్లం|పసుపు|జీలకర్ర|వాము|మెంతి|తేనె|తులసి|అశ్వగంధ|త్రిఫల|ఆయుర్వేద|మూలిక|హెర్బ్|సప్లిమెంట్|ginger|turmeric|herb|ayurved|supplement|మందు'
+
+def sentences(t): return [s.strip() for s in re.split(r'(?<=[.!?\u0964])\s+|\n+', t or '') if s.strip()]
+
+def nums(s): return {x.replace(',', '').rstrip('.') for x in re.findall(NUM_RE, s or '')}
+
+def fact_filter(text, src, health=False, pregnancy=False):
+    """Delete every sentence whose numbers / dates / big-number words / ancient-text names are not in the source, and every
+    unsafe health sentence. Returns (kept text, dropped sentences)."""
+    sn = nums(src); low = (src or '').lower(); keep, drop = [], []
+    for s in sentences(text):
+        bad = ''
+        miss = [n for n in nums(s) if n not in sn and n.split('.')[0] not in sn]
+        if miss: bad = 'number not in source: ' + ','.join(miss)
+        elif re.search(BIG_WORDS, s, re.I) and not nums(s): bad = 'big number word without a source number'
+        elif any(m in s and k not in low for m, k in TE_MONTHS.items()): bad = 'month not in source'
+        elif any(m in s and k not in low for m, k in ANCIENT.items()): bad = 'ancient text not in source'
+        elif re.search(r'₹|\$|రూపాయ|డాలర్', s) and not nums(s): bad = 'price without a source number'
+        elif health and re.search(BANNED.rstrip('|'), s, re.I): bad = 'unsafe health claim'
+        elif health and re.search(DOSE, s, re.I): bad = 'dose'
+        elif pregnancy and re.search(PREG_BAN, s, re.I): bad = 'pregnancy: herb / medicine'
+        (drop if bad else keep).append((s, bad) if bad else s)
+    for s, why in drop: say('fact filter dropped (%s): %s' % (why, s[:90]))
+    return ' '.join(keep), drop
+
+def llm_factcheck(parts):
+    """One cheap LLM pass: sentences that claim something their source does not say are removed (never more than half)."""
+    if os.environ.get('NO_FACTCHECK'): return
+    lines, idx = [], []
+    for pi, p in enumerate(parts):
+        if not p.get('src'): continue
+        for si, s in enumerate(sentences(p['text'])): lines.append('[%d.%d] %s' % (pi, si, s)); idx.append((pi, si))
+    if not lines: return
+    srcs = '\n'.join('SOURCE %d: %s' % (pi, p['src'][:2500]) for pi, p in enumerate(parts) if p.get('src'))
+    pr = ('Fact-check a Telugu narration against its sources. Narration sentences:\n%s\n\n%s\n\nList the ids of sentences that state a fact, number, feature, date '
+          'or claim that their own SOURCE (same first number) does NOT support. Opinions, greetings, questions and simple explanations are fine. '
+          'Reply ONLY JSON: {"unsupported": ["0.3", ...]}' % ('\n'.join(lines), srcs))
+    try: bad = set(str(x) for x in heal.text_json(pr).get('unsupported') or [])
+    except Exception as e: say('llm fact-check skipped', str(e)[:100]); return
+    if not bad or len(bad) > len(lines) / 2: say('llm fact-check: %d flagged (%s)' % (len(bad), 'ignored, too many' if bad else 'none')); return
+    for pi, p in enumerate(parts):
+        ss = sentences(p['text']); keep = [s for si, s in enumerate(ss) if '%d.%d' % (pi, si) not in bad]
+        if len(keep) < len(ss): say('llm fact-check removed %d sentence(s) in part %d' % (len(ss) - len(keep), pi)); p['text'] = ' '.join(keep)
+
+def make_part(it, dialect, words, role, topic):
+    j = heal.text_json(seg_prompt(it, dialect, words, role, topic), ('text',))
+    text = re.sub(r'[*#\[\]]', '', str(j['text'])).strip()
+    try:
+        import yt
+        text = yt.clarity(text, 'Telugu', 'Keep the %s dialect words and tone. %s Keep only facts from this source:\n%s' % (DIALECTS[dialect]['name'], FACTS, it['text'][:2000]), 'Telugu tech news video')
+    except Exception as e: say('clarity skipped', str(e)[:80])
+    text, _ = fact_filter(text, it['text'], it.get('health'), it.get('pregnancy'))
+    if len(text.split()) < 12: raise heal.BadReply('part too short after the fact filter')
+    vis = [v.strip() for v in re.split(r'[,;]', str(j.get('visual') or '')) if v.strip()][:3]
+    return {'kind': role, 'label': (str(j.get('label') or it.get('label') or it['title'])[:40]).strip(), 'visual': vis, 'text': text, 'src': it['text'],
+            'source': it['source'], 'link': it['link'], 'title': it['title'], 'health': it.get('health'), 'pregnancy': it.get('pregnancy')}
+
+def frame(parts, dialect, kind, topic_name, health=False, pregnancy=False, youth=False):
+    summ = '\n'.join('- %s: %s' % (p['label'], p['text'][:300]) for p in parts)
+    pr = ('Telugu YouTube %s about %s. Its parts:\n%s\n%s%s\nWrite: "hook" = first 1-2 spoken lines (a surprising question or line from the parts, no new facts, no numbers), '
+          '"outro" = 1-2 closing lines (one-line takeaway + a question to viewers + like and subscribe), "title_te" = honest Telugu title (max 55 chars, no clickbait, no ALL CAPS), '
+          '"title_en" = honest English title (max 55 chars), "hook_words" = 2-4 English words for the first frame, "description" = 2-3 honest English lines (first person as the channel), '
+          '"tags" = 15 YouTube tags, "hashtags" = 5 hashtags without #.\nReply ONLY JSON with those keys.' %
+          ('Short' if kind == 'short' else 'video', topic_name, summ, dialect_rules(dialect), SAFE if health else ''))
+    try: j = heal.text_json(pr, ('hook', 'outro', 'title_te', 'title_en'))
+    except Exception as e:
+        say('frame text failed, plain one used', str(e)[:100])
+        j = {'hook': 'ఈ రోజు %s లో కొత్త విషయాలు చూద్దాం.' % topic_name, 'outro': 'మీకు ఏది నచ్చింది? కామెంట్ లో చెప్పండి. లైక్ చేసి సబ్స్క్రైబ్ చేయండి.',
+             'title_te': '%s అప్డేట్స్' % topic_name, 'title_en': '%s update' % topic_name}
+    allsrc = ' '.join(p['src'] for p in parts)
+    j['hook'], _ = fact_filter(re.sub(r'[*#]', '', str(j['hook'])), allsrc, health, pregnancy)
+    j['outro'], _ = fact_filter(re.sub(r'[*#]', '', str(j['outro'])), allsrc, health, pregnancy)
+    extra = []
+    if youth: extra.append(SEVERE_TE)
+    if pregnancy: extra.append(PREG_TE)
+    if health: extra.append(DISCLAIMER_TE)
+    j['outro'] = ' '.join([j['outro']] + extra).strip()
+    return j
+
+# ---------------- what to make ----------------
+def humans_sub(day=None):
+    d = day_index() if day is None else day
+    forced = os.environ.get('HUMANS_SUB', '').strip().lower()
+    return next((h for h in HUMANS if h['id'] == forced), HUMANS[d % len(HUMANS)])
+
+def short_sources(slot, used, day=None):
+    """-> (topic_name, items, extra pool, sub, clip fallbacks). items carry 'role'."""
+    d = day_index() if day is None else day
+    topic, _ = SLOTS[slot]
+    if topic != 'humans':
+        t = TOPICS[topic]
+        pool = gather(t['feeds'], t['gn'], t['kw'], used, 36, None, 6)
+        if len(pool) < 3: pool += [x for x in gather(t['feeds'], t['gn'], t['kw'], used | {p['link'] for p in pool}, 72, None, 6)]
+        return t['name'], [dict(x, role='news') for x in pool], t, None, t['clips']
+    h = humans_sub(d); clips = HUMAN_CLIPS[h['id']]
+    th_name, queries = h['themes'][(d // len(HUMANS)) % len(h['themes'])]
+    say('19:00 subtopic (%s) %s | theme %s' % (h['id'], h['name'], th_name))
+    if not h['health']:
+        pool = gather(h['feeds'], queries, h['kw'], used, 36, 7, 3)
+        if len(pool) < 3:  # theme quiet: other themes of this subtopic (fresh first)
+            for _, q2 in h['themes']:
+                if len(pool) >= 3: break
+                pool += gather([], q2, h['kw'], used | {p['link'] for p in pool}, 36, 7, 2)
+        return h['name'], [dict(x, role='news') for x in pool], h, h, clips
+    # health subtopics: reliable seed pages + PubMed proof, plus a fresh reliable news item when there is one
+    seeds = SEEDS[h['id']]; seed = seeds[(d // len(HUMANS)) % len(seeds)]
+    items = []
+    preg = bool(seed.get('pregnancy'))
+    if h['id'] == 'd' or (seed.get('remedy') and not preg):
+        rem = seed if h['id'] == 'd' else next((s for s in SEEDS['d'] if s['label'] == seed['remedy']), None)
+        if rem and re.search(SAFE_REMEDIES, rem['name'] + ' ' + rem['wiki'], re.I):
+            w = wiki(rem['wiki'], r'ayurved|traditional|siddha|folk|unani|charaka|sushruta|india|remed|tea|decoction|paste|household')
+            a = wiki(rem['ancient_wiki'], None, 1500)
+            if w:
+                if a: w['text'] = w['text'] + '\n' + a['text']; w['ancient_link'] = a['link']
+                items.append(dict(w, role='ancient', label=rem['label']))
+            for s in pubmed(rem['pubmed'], 1): items.append(dict(s, role='study', label=rem['label']))
+    for pg in seed.get('pages', []):
+        t = page_text(pg)
+        if len(t) > 300: items.append({'title': seed['name'], 'link': pg, 'text': t, 'source': 'NHS' if 'nhs.uk' in pg else 'Wikipedia' if 'wikipedia' in pg else urllib.parse.urlparse(pg).netloc,
+                                       'ts': time.time(), 'role': 'pregnancy' if preg else 'guide', 'label': seed['label']})
+    if seed.get('pubmed') and h['id'] != 'd' and not preg:
+        for s in pubmed(seed['pubmed'], 1): items.append(dict(s, role='study', label=seed['label']))
+    if not preg:
+        news = gather(h['feeds'], [q for _, qs in h['themes'] for q in qs][:3], h['kw'], used, 72, 7, 1)
+        news = [n for n in news if h['id'] != 'd' or re.search(SAFE_REMEDIES, n['title'], re.I)]
+        items += [dict(n, role='news') for n in news[:2]]
+    for x in items: x['health'] = True; x['pregnancy'] = preg
+    return h['name'] + ': ' + seed['name'], items, h, h, clips
+
+# ---------------- voice ----------------
+def voice_parts(parts, voice, tag='s'):
+    import yt
+    files = []
+    for i, p in enumerate(parts):
+        if p.get('audio') and os.path.exists(p['audio']) and p.get('voiced') == p['text']: files.append(p['audio']); continue
+        f = '/tmp/tv_%s%d.mp3' % (tag, i)
+        yt.voice_mp3(p['text'], voice, f); p['audio'] = f; p['voiced'] = p['text']; p['dur'] = heal._dur(f)
+        files.append(f)
+    return sum(p['dur'] for p in parts) + GAP * (len(parts) - 1)
+
+def join_voice(parts, out):
+    g = '/tmp/tv_gap.wav'
+    subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', '%.3f' % GAP, g], check=True, capture_output=True)
+    lst = '/tmp/tv_list.txt'; t = 0.0
+    with open(lst, 'w') as fh:
+        for i, p in enumerate(parts):
+            w = '/tmp/tv_w%d.wav' % i
+            subprocess.run(['ffmpeg', '-y', '-i', p['audio'], '-ar', '44100', '-ac', '1', w], check=True, capture_output=True)
+            d = heal._dur(w); p['start'] = t; p['dur'] = d; t += d
+            fh.write("file '%s'\n" % w)
+            if i < len(parts) - 1: fh.write("file '%s'\n" % g); t += GAP
+    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-ar', '44100', '-b:a', '192k', out], check=True, capture_output=True)
+    return out
+
+def fit_short(parts, spare, dialect, voice, topic, lo=SHORT_MIN, hi=SHORT_MAX):
+    """Voice per segment; < lo -> add a news item / expand a segment from its own source (fact-filtered); > hi -> drop / trim. Max 5 rounds."""
+    for rnd in range(5):
+        total = voice_parts(parts, voice); say('round %d: voice %.1fs (%d parts)' % (rnd, total, len(parts)))
+        if lo + 3 <= total <= hi: return total
+        body = [p for p in parts if p.get('src')]
+        if total < lo + 3:
+            short_by = lo + 8 - total
+            if spare and len(body) < 5:
+                it = spare.pop(0)
+                try:
+                    p = make_part(it, dialect, max(60, int(short_by * 2.2)), it.get('role', 'news'), topic)
+                    parts.insert(len(parts) - 1, p); say('added item:', p['label']); continue
+                except Exception as e: say('extra item failed', str(e)[:100])
+            p = min(body, key=lambda x: x['dur'])
+            pr = ('Continue this Telugu narration part with %d more words of NEW details from the SAME source only (features, how it works, who it helps, what is '
+                  'not known yet). Same dialect and tone; do not repeat sentences.\nPART SO FAR:\n<<<%s>>>\n%s\n%s%s%s\nReply ONLY JSON: {"more": "the new sentences only"}' %
+                  (max(30, int(short_by * 2.2)), p['text'], _source_block({'source': p['source'], 'link': p['link'], 'text': p['src']}), dialect_rules(dialect), FACTS,
+                   SAFE if p.get('health') else ''))
+            try:
+                more = re.sub(r'[*#]', '', str(heal.text_json(pr, ('more',))['more']))
+                more, _ = fact_filter(more, p['src'], p.get('health'), p.get('pregnancy'))
+                if len(more.split()) >= 5: p['text'] = p['text'] + ' ' + more; say('expanded', p['label'], '+%d words' % len(more.split()))
+            except Exception as e: say('expand failed', str(e)[:100])
+        else:
+            over = total - (hi - 4)
+            if len(body) > 2 and min(x['dur'] for x in body) <= over + 25:
+                p = min(body, key=lambda x: x['dur']); parts.remove(p); say('dropped item to fit:', p['label']); continue
+            p = max(body, key=lambda x: x['dur']); ss = sentences(p['text'])
+            cut = max(1, int(len(ss) * over / max(p['dur'], 1)) + 1)
+            p['text'] = ' '.join(ss[:-cut]) if len(ss) > cut + 2 else p['text']; say('trimmed', p['label'], cut, 'sentences')
+    total = voice_parts(parts, voice)
+    if total < lo: heal.reason('length', 'narration only %.0fs after expanding (Short needs >= %ds) - NOT uploaded' % (total, lo)); raise SystemExit(6)
+    return total
+
+# ---------------- copyright-free video clips ----------------
+BAD_CLIP = r'advert|commercial|trailer|teaser|promo|launch|keynote|unboxing|\blogo\b|youtube|music video|intro\b|announcement|presentation|webinar|lecture|interview|news report|press conference|animation'
+OK_LIC = r'^(?:CC0|Public domain|PD\b|PD-|CC BY \d|CC-BY-\d|CC BY$|Attribution)'
+
+class Clips:
+    def __init__(self, w, h):
+        self.w, self.h = w, h; self.used = set(); self.credits = []; self.cache = {}; self.files = {}
+        self.pexels, self.pixabay = heal.env('PEXELS_KEY', 'PEXELS_API_KEY'), heal.env('PIXABAY_KEY', 'PIXABAY_API_KEY')
+        say('clip providers:', ', '.join(n for n, k in (('pexels', self.pexels), ('pixabay', self.pixabay)) if k) or 'no keys', '+ wikimedia commons',
+            '| missing keys:', ', '.join(n for n, k in (('PEXELS_KEY', self.pexels), ('PIXABAY_KEY', self.pixabay)) if not k) or 'none')
+
+    def _pexels(self, q):
+        if not self.pexels or 'pexels' in heal.DEAD: return []
+        try:
+            j = json.loads(heal.http('https://api.pexels.com/videos/search?per_page=15&size=medium&orientation=%s&query=%s' % ('portrait' if self.h > self.w else 'landscape', urllib.parse.quote(q)),
+                                     headers={'Authorization': self.pexels}, timeout=30))
+        except Exception as e:
+            say('pexels fail', heal.short_err(e))
+            if heal.is_dead(e): heal.DEAD['pexels'] = 'dead'
+            return []
+        out = []
+        for v in j.get('videos', []):
+            fs = sorted([f for f in v.get('video_files', []) if f.get('file_type') == 'video/mp4' and min(f.get('width') or 0, f.get('height') or 0) >= 720],
+                        key=lambda f: abs(min(f['width'], f['height']) - 1080))
+            if fs: out.append({'id': 'pexels:%s' % v['id'], 'url': fs[0]['link'], 'dur': v.get('duration') or 10,
+                               'credit': 'Video by %s on Pexels (%s)' % ((v.get('user') or {}).get('name', 'Pexels'), v.get('url', ''))})
+        return out
+
+    def _pixabay(self, q):
+        if not self.pixabay or 'pixabay' in heal.DEAD: return []
+        try: j = json.loads(heal.http('https://pixabay.com/api/videos/?safesearch=true&per_page=20&key=%s&q=%s' % (self.pixabay, urllib.parse.quote(q[:90])), timeout=30))
+        except Exception as e:
+            say('pixabay fail', heal.short_err(e))
+            if heal.is_dead(e): heal.DEAD['pixabay'] = 'dead'
+            return []
+        out = []
+        for v in j.get('hits', []):
+            vs = v.get('videos') or {}; f = vs.get('large') if (vs.get('large') or {}).get('url') else vs.get('medium')
+            if f and f.get('url') and min(f.get('width') or 0, f.get('height') or 0) >= 720:
+                out.append({'id': 'pixabay:%s' % v['id'], 'url': f['url'], 'dur': v.get('duration') or 10, 'credit': 'Video by %s on Pixabay (%s)' % (v.get('user', 'Pixabay'), v.get('pageURL', ''))})
+        return out
+
+    def _commons(self, q):
+        if 'commons' in heal.DEAD: return []
+        u = ('https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=40&prop=videoinfo'
+             '&viprop=url|size|extmetadata|derivatives|mediatype&gsrsearch=' + urllib.parse.quote(q + ' filetype:video'))
+        try: j = json.loads(heal.retry(lambda: heal.http(u, timeout=40), 3, base=8, what='commons search'))
+        except Exception as e: say('commons fail', heal.short_err(e)); return []
+        out = []
+        for p in sorted((j.get('query') or {}).get('pages', {}).values(), key=lambda x: x.get('index', 99)):
+            ii = (p.get('videoinfo') or [{}])[0]; md = ii.get('extmetadata') or {}
+            lic = strip_html((md.get('LicenseShortName') or {}).get('value', ''))
+            meta = ' '.join(strip_html((md.get(k) or {}).get('value', '')) for k in ('Artist', 'Credit', 'ImageDescription', 'ObjectName'))
+            if not re.search(OK_LIC, lic, re.I) or re.search(r'\bSA\b|ShareAlike|NC|ND', lic) or re.search(BAD_CLIP, p['title'] + ' ' + meta, re.I): continue
+            ders = [d for d in ii.get('derivatives', []) if 'webm' in d.get('type', '') and (d.get('height') or 0) >= 360]
+            ders.sort(key=lambda d: (abs((d.get('height') or 0) - 1080)))
+            src = ders[0]['src'] if ders else (ii.get('url') if (ii.get('size') or 1e12) < 60e6 else None)
+            if not src: continue
+            artist = strip_html((md.get('Artist') or {}).get('value', ''))[:60] or 'unknown author'
+            out.append({'id': 'commons:' + p['title'], 'url': src, 'dur': float(md.get('Duration', {}).get('value', 0) or 0) or 10,
+                        'credit': '"%s" by %s, %s, via Wikimedia Commons (%s)' % (re.sub(r'^File:|\.\w+$', '', p['title']), artist, lic, ii.get('descriptionurl', ''))})
+        return out
+
+    def search(self, q):
+        if q in self.cache: return self.cache[q]
+        r = []
+        for fn in (self._pexels, self._pixabay, self._commons):
+            r += fn(q)
+            if len(r) >= 6: break
+        self.cache[q] = r; return r
+
+    def download(self, c):
+        if c['id'] in self.files: return self.files[c['id']]
+        f = '/tmp/clip_%d%s' % (len(self.files), '.webm' if '.webm' in c['url'] else '.mp4')
+        try:
+            b = heal.retry(lambda: heal.http(c['url'], timeout=180, raw=True), 2, base=6, what='clip download')
+            if len(b) < 50000 or len(b) > 120e6: return None
+            open(f, 'wb').write(b)
+            d = heal._dur(f)
+            if d < 2.5: return None
+            self.files[c['id']] = (f, d); return self.files[c['id']]
+        except Exception as e: say('clip download fail', heal.short_err(e)[:100]); return None
+
+    def pick(self, queries, n):
+        """up to n downloaded clips for these queries (unused first; reuse allowed only when nothing new is found)."""
+        got = []
+        for q in queries:
+            for c in self.search(q):
+                if len(got) >= n: return got
+                if c['id'] in self.used or c['id'] in [g[0]['id'] for g in got]: continue
+                fd = self.download(c)
+                if fd: got.append((c, fd[0], fd[1]))
+            if len(got) >= n: break
+        if not got:  # nothing new: reuse already used clips
+            got = [(c, *self.files[c['id']]) for qs in queries for c in self.cache.get(qs, []) if c['id'] in self.files][:n]
+        return got
+
+def label_png(text, sub, w, h, f):
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new('RGBA', (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    big = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', int(min(w, h) * (0.055 if h > w else 0.045)))
+    small = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', int(min(w, h) * (0.028 if h > w else 0.024)))
+    text = re.sub(r'[^\x20-\x7e]', '', text or '').strip()[:34]; sub = re.sub(r'[^\x20-\x7e]', '', sub or '').strip()[:50]
+    if not text: im.save(f); return f
+    tw = d.textlength(text, font=big); sw = d.textlength(sub, font=small) if sub else 0
+    bw = int(max(tw, sw) + 60); bh = int(big.size * 1.5 + (small.size * 1.5 if sub else 0))
+    x = (w - bw) // 2 if h > w else int(w * 0.04); y = int(h * 0.70) if h > w else int(h * 0.78)
+    d.rounded_rectangle((x, y, x + bw, y + bh), radius=18, fill=(10, 10, 10, 175))
+    d.text((x + 30, y + int(big.size * 0.2)), text, font=big, fill=(255, 255, 255, 255))
+    if sub: d.text((x + 30, y + int(big.size * 1.35)), sub, font=small, fill=(255, 210, 90, 255))
+    im.save(f); return f
+
+def yavg(f):
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-i', f, '-vf', 'fps=2,scale=96:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-an', '-f', 'null', '-'],
+                       capture_output=True, text=True, timeout=120)
+    ys = [float(x) for x in re.findall(r'YAVG=([\d.]+)', r.stdout)]
+    return sum(ys) / len(ys) if ys else 0
+
+def piece(src, off, frames, label, w, h, out, fps=30):
+    """One clip piece: normal speed, scaled to FILL the frame and centre-cropped (fixed, no zoom/pan), label on top, exact frame count."""
+    fc = ('[0:v]fps=%d,scale=%d:%d:force_original_aspect_ratio=increase:flags=lanczos,crop=%d:%d,setsar=1[v];[v][1:v]overlay=0:0,format=yuv420p[o]' % (fps, w, h, w, h))
+    subprocess.run(['ffmpeg', '-y', '-ss', '%.2f' % off, '-i', src, '-loop', '1', '-i', label, '-filter_complex', fc, '-map', '[o]', '-frames:v', str(frames), '-an',
+                    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-r', str(fps), out], check=True, capture_output=True, timeout=600)
+    return out
+
+def build_visuals(parts, clips, fallback_q, total, w, h, fps=30, piece_len=4.5, prefix='/tmp/tp'):
+    """Every part gets clips for its whole time; cumulative frame boundaries -> no drift against the voice."""
+    lst, k = [], 0; F = int(round(total * fps))
+    for i, p in enumerate(parts):
+        a = int(round(p['start'] * fps)); b = F if i == len(parts) - 1 else int(round((p['start'] + p['dur'] + GAP) * fps))
+        nf = b - a; n = max(1, int(round(nf / (piece_len * fps))))
+        q = [x for x in p.get('visual') or [] if x] + ([p['label']] if p.get('label') and not re.search(r'like|subscribe', p['label'], re.I) else []) + list(fallback_q)
+        got = clips.pick(q, n + 2)
+        if not got: raise RuntimeError('no copyright-free clips found for part %d (%s)' % (i, ', '.join(q[:4])))
+        lab = label_png(p.get('label', ''), ('Source: ' + p['source']) if p.get('source') else '', w, h, '%s_lab%d.png' % (prefix, i))
+        cuts = [a + (nf * j) // n for j in range(n + 1)]; ci = 0
+        for j in range(n):
+            fr = cuts[j + 1] - cuts[j]; L = fr / fps; done = False
+            for _ in range(len(got)):
+                c, f, d = got[ci % len(got)]; ci += 1
+                off = random.uniform(0.3, max(0.3, d - L - 0.3)) if d > L + 0.8 else 0.0
+                if d < L: off = 0.0
+                out = '%s_%d_%d.mp4' % (prefix, i, j)
+                try:
+                    piece(f, off, fr, lab, w, h, out, fps)
+                    if yavg(out) < 22: say('dark piece skipped', c['id'][:60]); continue
+                    if abs(heal._dur(out) - L) > 0.2 and d < L: say('clip too short for piece, next one'); continue
+                    lst.append(out); clips.used.add(c['id']); done = True
+                    if c['credit'] not in clips.credits: clips.credits.append(c['credit'])
+                    break
+                except Exception as e: say('piece fail', c['id'][:60], str(getattr(e, 'stderr', b'')[-200:] or e)[:200])
+            if not done: raise RuntimeError('could not cut a usable clip for part %d' % i)
+            k += 1
+    lf = prefix + '_list.txt'
+    open(lf, 'w').write(''.join("file '%s'\n" % x for x in lst))
+    vo = prefix + '_video.mp4'
+    subprocess.run(['ffmpeg', '-y', '-f', 'concat', '-safe', '0', '-i', lf, '-c', 'copy', vo], check=True, capture_output=True)
+    return vo, len(lst)
+
+def final_mux(video, voice, out, total, w, h, fps=30, hook=None):
+    args = ['ffmpeg', '-y', '-i', video, '-i', voice]
+    fc = '[0:v]setsar=1,format=yuv420p[b]'; last = 'b'
+    if hook and os.path.exists(hook):
+        args += ['-loop', '1', '-i', hook]; fc += ";[2:v]scale=%d:%d,format=rgba[hk0];[b][hk0]overlay=0:0:enable='lt(t,2.5)':shortest=1[hk]" % (w, h); last = 'hk'
+    fc += ';[%s]format=yuv420p[fin]' % last
+    subprocess.run(args + ['-filter_complex', fc, '-map', '[fin]', '-map', '1:a', '-af', 'apad'] + heal.enc(fps) + heal.AENC +
+                   ['-t', '%.3f' % total, '-movflags', '+faststart', out], check=True, capture_output=True, timeout=3000)
+    return out
+
+def check_video(path, w, h, lo, hi):
+    ok, why = heal.video_ok(path, lo, hi, (w, h))
+    if not ok and why.startswith('pix_fmt'): heal.to_420(path); ok, why = heal.video_ok(path, lo, hi, (w, h))
+    r = subprocess.run(['ffmpeg', '-v', 'info', '-i', path, '-vf', 'blackdetect=d=1.0:pix_th=0.10', '-an', '-f', 'null', '-'], capture_output=True, text=True, timeout=900)
+    blacks = re.findall(r'black_start:([\d.]+) black_end:([\d.]+) black_duration:([\d.]+)', r.stderr)
+    if blacks: say('blackdetect:', blacks[:5])
+    if sum(float(x[2]) for x in blacks) > 3: ok, why = False, 'black stretches %s' % blacks[:3]
+    say('video check:', why)
+    if not ok:
+        heal.reason('black' if 'black' in why else 'length', 'tech video failed the check (%s) - NOT uploaded' % why); raise SystemExit(5)
+    return path
+
+# ---------------- describe + upload ----------------
+def description(j, parts, clips, kind, health, chapters=None):
+    src = []
+    for p in parts:
+        if p.get('link') and p['link'] not in [x[1] for x in src]: src.append((p['source'], p['link'], p.get('title', '')))
+    lines = [j.get('description', '').strip(), '']
+    if chapters: lines += ['Chapters:'] + chapters + ['']
+    lines += ['Sources (all facts in this video come only from these):'] + ['- %s: %s' % (s, l) for s, l, _ in src]
+    if health: lines += ['', 'Disclaimer: ' + DISCLAIMER_EN]
+    lines += ['', 'Voice: AI text-to-speech (Microsoft edge-tts, Telugu). Video clips are free stock / Wikimedia Commons footage, not from the companies or people in the news.']
+    if clips.credits: lines += ['', 'Video clip credits:'] + ['- ' + c for c in clips.credits[:25]]
+    return '\n'.join(lines)
+
+def titles(j, dialect, kind):
+    tag = DIALECTS[dialect]['tag']; sx = 7 if kind == 'short' else 0  # room for ' #Shorts'
+    te, en = str(j.get('title_te') or '').strip(), str(j.get('title_en') or '').strip()
+    both = ('%s | %s %s' % (te, en, tag)).strip()
+    if len(both) > 100 - sx: both = ('%s | %s' % (te, en))[:100 - sx]
+    return {'te': both, 'en': ('%s %s' % (en, tag))[:100 - sx]}
+
+def save_used(parts):
+    rec = [{'link': p['link'], 'key': norm_key(p.get('title', '')), 'title': p.get('title', '')[:120], 'ts': int(time.time())} for p in parts if p.get('link')]
+    json.dump(rec, open(USED_NEW, 'w'), ensure_ascii=False)
+
+def write_script(parts, j, path=SCRIPT_TXT):
+    txt = 'TITLE: %s\n\n' % j.get('_title', '') + '\n\n'.join('[%s | %s | %s]\n%s' % (p.get('label', ''), p.get('source', ''), p.get('link', ''), p['text']) for p in parts)
+    open(path, 'w').write(txt); return txt
+
+def make(kind='short', slot=None, dialect=None, upload=True, out=None):
+    import yt, brain
+    used = load_used(); day = day_index()
+    if upload: yt.token(); say('youtube login ok')
+    if kind == 'short':
+        slot = int(os.environ.get('SLOT') or 0) if slot is None else slot
+        if slot not in SLOTS: heal.reason('disabled', 'slot %s is not a tech slot - nothing non-tech is made' % slot); raise SystemExit(2)
+        topic, dl = SLOTS[slot]; dialect = dialect or dl; W, H = 1080, 1920
+        tname, items, cfg, sub, fallback_q = short_sources(slot, used, day)
+        health = bool(sub and sub.get('health')); youth = bool(sub and sub.get('youth')); preg = any(x.get('pregnancy') for x in items)
+        if not items: heal.reason('provider', 'no fresh tech news found for %s' % tname); raise SystemExit(8)
+        if health: first, spare = items[:3], items[3:]
+        else: first, spare = items[:3], items[3:8]
+        per = 95 if len(first) >= 3 else 130
+    else:
+        W, H = 1920, 1080; dialect = dialect or ('godavari' if day % 2 == 0 else 'hyderabad'); tname = 'Tech roundup'
+        first, spare = [], []
+        for t in ('mobiles', 'ai', 'cars'):
+            c = TOPICS[t]; got = gather(c['feeds'], c['gn'], c['kw'], used | {x['link'] for x in first}, 36, None, 4)
+            first += [dict(x, role='news') for x in got[:2]]; spare += [dict(x, role='news') for x in got[2:4]]
+        ha = HUMANS[0]; th = ha['themes'][day % len(ha['themes'])][1]
+        got = gather(ha['feeds'], th, ha['kw'], used | {x['link'] for x in first}, 36, 7, 2)
+        first += [dict(x, role='news') for x in got[:2]]
+        health = youth = preg = False; fallback_q = TOPICS['ai']['clips'] + TOPICS['mobiles']['clips']; per = 120
+        if len(first) < 3: heal.reason('provider', 'not enough fresh tech news for the roundup'); raise SystemExit(8)
+    say('making %s | %s | %s dialect | %d items' % (kind, tname, dialect, len(first)))
+    for it in first + spare: enrich(it)
+
+    def do_script(s):
+        ps = []
+        for it in list(first):
+            try: ps.append(make_part(it, dialect, per, it.get('role', 'news'), tname))
+            except Exception as e: say('part failed, item skipped:', it['title'][:60], str(e)[:120])
+        if len(ps) < (1 if health else 2): raise RuntimeError('script failed: only %d parts' % len(ps))
+        llm_factcheck(ps)
+        ps = [p for p in ps if len(p['text'].split()) >= 12]
+        j = frame(ps, dialect, kind, tname, health, preg, youth)
+        return ps, j
+    parts, j = brain.run('script', do_script)
+    hook = {'kind': 'hook', 'label': j.get('hook_words') or tname, 'text': j['hook'], 'visual': parts[0].get('visual', [])}
+    outro = {'kind': 'outro', 'label': '', 'text': j['outro'], 'visual': parts[-1].get('visual', [])}
+    parts = [hook] + parts + [outro]
+    voice = VOICES[dialect]
+    out_voice = '/tmp/tech_voice.mp3'
+    if kind == 'short':
+        total = brain.run('voice', lambda s: fit_short(parts, spare, dialect, voice, tname))
+    else:
+        total = brain.run('voice', lambda s: voice_parts(parts, voice, 'l'))
+        if total < LONG_MIN:
+            for it in spare[:4]:
+                try: parts.insert(len(parts) - 1, make_part(it, dialect, per, 'news', tname))
+                except Exception as e: say('extra item failed', str(e)[:80])
+            total = voice_parts(parts, voice, 'l')
+        if total < LONG_MIN: heal.reason('length', 'roundup only %.0fs' % total); raise SystemExit(6)
+    join_voice(parts, out_voice)
+    total = heal._dur(out_voice) + 0.8
+    j['_title'] = titles(j, dialect, kind)['te']
+    write_script(parts, j)
+    say('voice %.1fs, %d parts' % (total, len(parts)))
+    clips = Clips(W, H)
+    vid_path = '/tmp/short.mp4' if kind == 'short' else '/tmp/long.mp4'
+
+    def do_render(s):
+        if s == 'fast-encode': heal.PRESET = 'veryfast'
+        vo, n = build_visuals(parts, clips, fallback_q, total, W, H, 30, 4.5 if kind == 'short' else 6.0, '/tmp/tp' if kind == 'short' else '/tmp/tl')
+        hk = None
+        if kind == 'short' and s != 'no-hook':
+            try:
+                from thumb import make_hook_png
+                hk = make_hook_png(str(j.get('hook_words') or tname), '', 'te')
+            except Exception as e: say('hook text skipped', str(e)[:80])
+        final_mux(vo, out_voice, vid_path, total, W, H, 30, hk)
+        say('rendered %.1fs from %d clip pieces' % (heal._dur(vid_path), n))
+        return check_video(vid_path, W, H, SHORT_MIN if kind == 'short' else LONG_MIN, (SHORT_MAX + 4) if kind == 'short' else 0)
+    path = brain.run('render', do_render, ['default', 'fast-encode', 'no-hook'])
+    path = heal.add_music(path, 'light', day + (slot or 0))  # CC0 bed ~25 dB under the voice
+    chapters = None
+    if kind == 'long':
+        chapters = []
+        for p in parts:
+            if p['kind'] == 'outro': continue
+            t = int(p['start']); chapters.append('%d:%02d %s' % (t // 60, t % 60, 'Intro' if p['kind'] == 'hook' else p['label']))
+    narration = '\n\n'.join(p['text'] for p in parts)
+    tt = titles(j, dialect, kind)
+    meta = {'tech': True, 'titles': tt, 'narration': narration, 'description': description(j, parts, clips, kind, health, chapters),
+            'tags': (j.get('tags') or []) + (cfg or {}).get('tags', []) + ['telugu tech', 'technology', DIALECTS[dialect]['name'] + ' slang'],
+            'hashtags': (j.get('hashtags') or []) + ['TeluguTech'], 'credits': clips.credits, 'music': heal.MUSIC.get('credit', ''),
+            'sources': list(dict.fromkeys(p['source'] for p in parts if p.get('source'))), 'topic': tname}
+    save_used(parts)
+    say('title:', tt['te'])
+    if out: shutil.copy(path, out); say('saved', out)
+    if not upload: return path, meta
+    tag = 'Tech ' + (TOPICS.get(SLOTS.get(slot, ('',))[0], {}).get('name', '') if kind == 'short' else 'Roundup')
+    if kind == 'long': os.environ['LONG'] = '1'
+    vid = brain.run('upload', lambda s: heal.upload(yt.upload, path, meta, 'te', tag))
+    print('uploaded: ' + ('https://youtube.com/shorts/' if kind == 'short' else 'https://youtu.be/') + vid, flush=True)
+    try: yt.captions(vid, narration, heal._dur(out_voice), 'Telugu', [('en', 'English')])
+    except Exception as e: say('captions skipped', str(e)[:100])
+    return path, meta
+
+# ---------------- self-test (no network) ----------------
+def selftest():
+    rss = ('<rss><channel><item><title>Pixel 11 gets 5000 mAh battery</title><link>https://ex.com/a</link><pubDate>%s</pubDate>'
+           '<description>&lt;p&gt;Google Pixel 11 has a 5000 mAh battery and 12 GB RAM.&lt;/p&gt;</description></item></channel></rss>') % email.utils.formatdate(time.time() - 3600)
+    it = parse_feed(rss, 'verge')[0]; assert it['source'] == 'The Verge' and '5000' in it['text'], it
+    atom = ('<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>AI glasses help blind people</title><link href="https://ex.com/b"/>'
+            '<updated>%s</updated><content type="html">&lt;p&gt;In trials.&lt;/p&gt;</content></entry></feed>') % dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
+    assert parse_feed(atom, 'verge')[0]['link'] == 'https://ex.com/b'
+    t, d = fact_filter('ఈ ఫోన్ లో 5000 mAh బ్యాటరీ ఉంది. దీని ధర ₹49999. ఇది డిసెంబర్ లో వస్తుంది. చాలా బాగుంది అన్నా.', it['text'])
+    assert '5000' in t and '49999' not in t and 'డిసెంబర్' not in t and 'బాగుంది' in t, (t, d)
+    t, d = fact_filter('అల్లం టీ రిలీఫ్ ఇస్తుంది. ఇది పూర్తిగా నయం అవుతుంది. 500 mg తీసుకోండి. చరక సంహితలో రాశారు.', 'ginger tea relief 500 study', health=True)
+    assert 'రిలీఫ్' in t and 'నయం' not in t and 'mg' not in t and 'చరక' not in t, (t, d)
+    t, d = fact_filter('కొంచెం రెస్ట్ తీసుకోండి. అల్లం టీ తాగండి.', 'rest posture', health=True, pregnancy=True); assert 'అల్లం' not in t and 'రెస్ట్' in t
+    assert heal.json_reply('```json\n{"a": "x\ny", "b": [1,2,],}\n```')['b'] == [1, 2]
+    try: heal.json_reply('sorry I cannot'); raise AssertionError('bad reply accepted')
+    except heal.BadReply: pass
+    assert len({humans_sub(d)['id'] for d in range(5)}) == 5, 'rotation must cover a-e'
+    tt = titles({'title_te': 'కొత్త ఫోన్', 'title_en': 'New phone'}, 'hyderabad', 'short'); assert '(Hyderabad style)' in tt['te'] and len(tt['te']) <= 93
+    assert re.search(OK_LIC, 'CC BY 4.0') and re.search(OK_LIC, 'CC0') and not re.search(OK_LIC, 'GFDL')
+    # clip pipeline: test clip -> piece must keep the frame fixed (scale+crop, no zoom filter / no moving crop)
+    src = '/tmp/st_clip.mp4'
+    subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', src], check=True, capture_output=True)
+    lab = label_png('Pixel 11', 'Source: The Verge', 360, 640, '/tmp/st_lab.png')
+    p = piece(src, 0.5, 60, lab, 360, 640, '/tmp/st_piece.mp4'); pr = heal.probe(p)['video']
+    assert (pr['width'], pr['height']) == (360, 640) and abs(heal._dur(p) - 2.0) < 0.1, pr
+    code = open(__file__).read(); assert ('zoom' + 'pan') not in code and ('Ken' + 'Burns(') not in code
+    print('tech selftest ok'); return True
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if '--selftest' in a: selftest(); raise SystemExit(0)
+    kind = 'long' if 'long' in a else 'short'
+    opt = lambda k: a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else None
+    if opt('--sub'): os.environ['HUMANS_SUB'] = opt('--sub')
+    make(kind, int(opt('--slot')) if opt('--slot') else None, opt('--dialect'), '--no-upload' not in a and not os.environ.get('NO_UPLOAD'), opt('--out'))

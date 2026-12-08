@@ -31,8 +31,43 @@ def reason(kind, msg):
 
 def http(url, data=None, headers=None, timeout=60, raw=False):
     h = dict(UA); h.update(headers or {})
-    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=h), timeout=timeout) as r:
-        b = r.read(); return b if raw else b.decode('utf-8', 'replace')
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=h), timeout=timeout) as r:
+            b = r.read(); return b if raw else b.decode('utf-8', 'replace')
+    except urllib.error.HTTPError as e:  # keep status + a short body for the log (the body can be read only once)
+        try: e.body = re.sub(r'\s+', ' ', e.read().decode('utf-8', 'replace'))[:300]
+        except Exception: e.body = ''
+        raise
+
+class BadReply(Exception):
+    """The provider answered 200 but the reply is unusable (not JSON / missing fields / empty) -> next provider."""
+
+def short_err(e):
+    """'HTTP 429 | {"error": ...}' - status code + short body, for the log."""
+    c = code_of(e); b = getattr(e, 'body', '') or ''
+    return ('HTTP %d | %s' % (c, b[:160])) if c else ('%s: %s' % (type(e).__name__, str(e)[:160]))
+
+def retry_after(e):
+    """Seconds from a Retry-After header (429/503), else 0."""
+    try:
+        v = (getattr(e, 'headers', None) or {}).get('Retry-After') or (getattr(e, 'headers', None) or {}).get('retry-after')
+        return float(v) if v else 0.0
+    except Exception: return 0.0
+
+def json_reply(t):
+    """Lenient JSON from an LLM reply: strips ``` fences and text around the object, strict=False (raw newlines in strings),
+    removes trailing commas. Raises BadReply if there is no JSON object."""
+    if isinstance(t, dict): return t
+    t = re.sub(r'```(?:json|JSON)?', '', str(t or '')).strip()
+    a, b = t.find('{'), t.rfind('}')
+    if a < 0 or b <= a: raise BadReply('no JSON object in reply: ' + t[:80])
+    body = t[a:b + 1]
+    for cand in (body, re.sub(r',\s*([}\]])', r'\1', body)):
+        try:
+            j = json.loads(cand, strict=False)
+            if isinstance(j, dict): return j
+        except Exception: pass
+    raise BadReply('reply is not valid JSON: ' + body[:80])
 
 def code_of(e): return getattr(e, 'code', 0) or 0
 
@@ -56,26 +91,41 @@ def retry(fn, tries=3, base=4, what='', dead_key=None):
         except SystemExit: raise
         except Exception as e:
             last = e
+            if isinstance(e, BadReply): say(what, 'bad reply:', str(e)[:120]); break
             busy402 = soft and code_of(e) == 402
-            if dead_key and is_dead(e) and not busy402: DEAD[dead_key] = str(e)[:80]; say(what or dead_key, 'off for this run:', str(e)[:100]); break
+            if dead_key and is_dead(e) and not busy402: DEAD[dead_key] = short_err(e)[:120]; say(what or dead_key, 'off for this run:', short_err(e)); break
+            ra = retry_after(e)
+            if code_of(e) == 429 and ra:
+                if ra > 90 or k >= tries - 1:
+                    if dead_key: DEAD[dead_key] = 'rate limited (Retry-After %ds)' % ra
+                    say(what, 'rate limited, Retry-After %ds -> next provider' % ra); break
+                say(what, 'rate limited, waiting Retry-After %ds' % ra); time.sleep(ra + 1); continue
             if k < tries - 1 and (busy402 or transient(e) or not isinstance(e, urllib.error.HTTPError)):
-                w = base * (2 ** k) + random.uniform(0, base); say(what, 'retry in %ds:' % w, str(e)[:120]); time.sleep(w)
+                w = base * (2 ** k) + random.uniform(0, base); say(what, 'retry in %ds:' % w, short_err(e)); time.sleep(w)
             else: break
     raise last
 
-def chain(steps, what):
-    """steps = [(name, fn, tries)]: first one that returns something wins."""
+def chain(steps, what, check=None):
+    """steps = [(name, fn, tries)]: first one that returns something wins. check(out) -> the value to return
+    (raise BadReply / return falsy when the reply is unusable: the chain then moves to the next provider)."""
     errs = []
     for name, fn, tries in steps:
         if name in DEAD: continue
         try:
-            out = retry(fn, tries, what='%s %s' % (what, name), dead_key=name)
+            def run(fn=fn):
+                o = fn()
+                if check and o:
+                    v = check(o)
+                    if not v: raise BadReply('reply failed the check: ' + str(o)[:80])
+                    return v
+                return o
+            out = retry(run, tries, what='%s %s' % (what, name), dead_key=name)
             if out: 
                 if errs: say(what, 'done by', name, 'after', len(errs), 'failed')
                 return out
             errs.append(name + ': empty')
         except SystemExit: raise
-        except Exception as e: errs.append('%s: %s' % (name, str(e)[:90])); say(what, name, 'fail', str(e)[:120])
+        except Exception as e: errs.append('%s: %s' % (name, short_err(e)[:120])); say(what, name, 'fail', short_err(e))
     raise RuntimeError('%s: all free providers failed (%s)' % (what, ' ; '.join(errs)[:600]))
 
 # ---------------- text AI ----------------
@@ -94,11 +144,32 @@ def env(*names):
         if v: return v
     return ''
 
-def text(prompt, timeout=150):
+GROQ_MODELS = []  # filled once per run from Groq's /models list (models change: llama-3.3-70b / 3.1-8b answered 404 on 2026-12-08)
+GROQ_PREF = ('gpt-oss-120b', 'llama-4-maverick', 'kimi-k2', 'qwen3-32b', 'llama-4-scout', 'gpt-oss-20b', 'llama-3.3-70b', 'llama-3.1-8b')
+_KEYS_LOGGED = []
+
+def groq_models(key):
+    """Chat models Groq serves right now (GET /openai/v1/models), best first. Falls back to a fixed list if the call fails."""
+    if GROQ_MODELS: return GROQ_MODELS
+    try:
+        ids = [m['id'] for m in json.loads(http('https://api.groq.com/openai/v1/models', headers={'Authorization': 'Bearer ' + key}, timeout=30)).get('data', [])
+               if m.get('active', True) is not False]
+        ids = [i for i in ids if not re.search(r'whisper|tts|guard|prompt-guard|playai|orpheus|distil|compound', i, re.I)]
+        rank = lambda i: next((k for k, p in enumerate(GROQ_PREF) if p in i), 50)
+        GROQ_MODELS.extend(sorted(ids, key=rank)[:6]); say('groq models available:', ', '.join(GROQ_MODELS) or 'none')
+    except Exception as e:
+        say('groq /models failed:', short_err(e)); GROQ_MODELS.extend(['openai/gpt-oss-120b', 'openai/gpt-oss-20b'])
+    return GROQ_MODELS
+
+def text(prompt, timeout=150, check=None):
+    """Free text AI chain. check(reply) validates each provider's reply INSIDE the chain (bad / unparsable -> next provider)."""
     groq, gem, orr, hf = env('GROQ_KEY', 'GROQ_API_KEY'), env('GEMINI_KEY', 'GEMINI_API_KEY'), env('OPENROUTER_KEY', 'OPENROUTER_API_KEY'), env('HF_TOKEN')
+    if not _KEYS_LOGGED:
+        miss = [n for n, v in (('GROQ_KEY', groq), ('GEMINI_KEY', gem), ('OPENROUTER_KEY', orr), ('HF_TOKEN', hf)) if not v]
+        say('text AI keys missing:', ', '.join(miss) or 'none'); _KEYS_LOGGED.append(1)
     steps = []
     if groq:
-        for m in ('openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'):  # separate free limits per model
+        for m in groq_models(groq):  # separate free limits per model
             steps.append(('groq:' + m, lambda m=m: _oa('https://api.groq.com/openai/v1/chat/completions', groq, m, prompt, timeout), 2))
     if gem:
         for m in ('gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'):
@@ -107,17 +178,26 @@ def text(prompt, timeout=150):
         for m in ('openrouter/free', 'meta-llama/llama-3.3-70b-instruct:free', 'deepseek/deepseek-chat-v3-0324:free'):
             steps.append(('openrouter:' + m, lambda m=m: _oa('https://openrouter.ai/api/v1/chat/completions', orr, m, prompt, timeout, {'X-Title': 'Sai Agent robot'}), 2))
     if hf: steps.append(('hf-router', lambda: _oa('https://router.huggingface.co/v1/chat/completions', hf, 'meta-llama/Llama-3.3-70B-Instruct', prompt, timeout), 1))
-    # free, no key (rate limited per IP -> longer backoff)
+    # free, no key (rate limited per IP -> longer backoff); 401/402 mark it off for the run
     steps.append(('pollinations', lambda: http('https://text.pollinations.ai/', json.dumps({'messages': [{'role': 'user', 'content': prompt}], 'model': 'openai'}).encode(), {'Content-Type': 'application/json'}, 180), 3))
-    steps.append(('pollinations-gen', lambda: _oa('https://gen.pollinations.ai/v1/chat/completions', '', 'openai', prompt, 180), 3))
+    steps.append(('pollinations-gen', lambda: _oa('https://gen.pollinations.ai/v1/chat/completions', '', 'openai', prompt, 180), 1))
     if len(prompt) < 6000: steps.append(('pollinations-get', lambda: http('https://text.pollinations.ai/' + urllib.parse.quote(prompt[:6000]) + '?model=openai', timeout=180), 2))
-    if KNOB.get('lite'): steps = [s for s in steps if re.search(r'8b|20b|lite|pollinations', s[0])] or steps
+    if KNOB.get('lite'): steps = [s for s in steps if re.search(r'8b|20b|lite|scout|pollinations', s[0])] or steps
     steps = _ordered(steps, KNOB.get('prefer'))
-    try: return chain(steps, 'text')
+    try: return chain(steps, 'text', check)
     except RuntimeError:
         say('text: every provider failed once, waiting 60s for free limits, last try'); time.sleep(60)
-        for k in [k for k in DEAD if k.startswith('pollinations')]: DEAD.pop(k, None)
-        return chain([s for s in steps if s[0].startswith('pollinations')], 'text (last try)')
+        for k in [k for k in DEAD if k.startswith('pollinations') and 'HTTP 40' not in DEAD[k]]: DEAD.pop(k, None)
+        return chain([s for s in steps if s[0].startswith('pollinations') or s[0].startswith('groq')], 'text (last try)', check)
+
+def text_json(prompt, need=(), timeout=150):
+    """text() whose reply must be a JSON object holding the `need` keys (non-empty); a provider whose reply is not -> next provider."""
+    def ok(t):
+        j = json_reply(t)
+        miss = [k for k in need if not j.get(k)]
+        if miss: raise BadReply('JSON without ' + ', '.join(miss))
+        return j
+    return text(prompt, timeout, ok)
 
 # ---------------- images ----------------
 def _save_img(b, f, w, h, minpx=0):

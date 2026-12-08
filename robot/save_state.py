@@ -1,5 +1,5 @@
 """Save the robot's state on the 'state' branch WITHOUT wiping the creator's stories:
-done.json, videos.json, series.json, scripts/<vid>.json, stories/<id>.json status, thumbs/<vid>.json, pending.json.
+news_used.json (tech news already turned into videos), done.json, videos.json, series.json, scripts/<vid>.json, stories/<id>.json status, thumbs/<vid>.json, pending.json.
 YouTube daily limit: the finished video is kept as a draft-release asset + pending.json entry and the slot is marked
 'pending:<key>' (see pending.py); a later kind=pending run reports what it uploaded in /tmp/pending_result.json."""
 import json, os, re, shutil, subprocess, sys, time, glob
@@ -107,6 +107,14 @@ def apply(st):
                     if v.get('err'): m['err'] = v['err'][:160]
         except Exception as e: print('brain memory not saved', e)
     json.dump(rs, open(os.path.join(st, 'reasons.json'), 'w'), ensure_ascii=False, indent=1)
+    # tech news already used (tech.py writes the items of a made video): never the same story twice; kept 21 days
+    if os.path.exists('/tmp/news_used_new.json') and (ok or pend_new):
+        try:
+            nu = rj('news_used.json', []); have = {x.get('link') for x in nu}
+            nu += [x for x in json.load(open('/tmp/news_used_new.json')) if x.get('link') not in have]
+            nu = [x for x in nu if time.time() - x.get('ts', 0) < 21 * 86400][-3000:]
+            json.dump(nu, open(os.path.join(st, 'news_used.json'), 'w'), ensure_ascii=False)
+        except Exception as e: print('news_used not saved', e)
     sc = None
     if os.path.exists('/tmp/script.json'):
         sc = json.load(open('/tmp/script.json')); os.makedirs(os.path.join(st, 'scripts'), exist_ok=True)

@@ -62,60 +62,6 @@ def story(kind, day, lang, series):
     return j
 
 if __name__ == '__main__':
-    import brain  # agent loop: every big step tries smart alternatives (LLM picks the next one) until one works
-    from yt import token; token(); print('youtube login ok')  # fail fast before making the video
-    day, kind, code, lang, voice = plan()
-    try: series = json.load(open('series.json'))
-    except Exception: series = {}
-    j = brain.run('script', lambda s: story(kind, day, lang, series))
-    if kind == 'series':
-        ep = day + 1  # one episode per day: 2026-12-06 = Ep 1, next day Ep 2 ...
-        title = series.get('title') or j.get('series_title') or j.get('title_en')
-        j['title_en'] = '%s | Episode %d' % (title, ep)
-        j['titles'] = {c: '%s | Ep %d' % (t, ep) for c, t in (j.get('titles') or {}).items()}
-    print(kind, j.get('genre'), j.get('title_en'), lang)
-    text = '\n\n'.join(s['text'] for s in j['sections']); print('words', len(text.split()))
-    audio = brain.run('voice', lambda s: voice_mp3(text, MALE.get(code, voice), '/tmp/film_voice.mp3'))
-    prompts = section_prompts(j['sections'], dur(audio), 10.0); print('pictures needed:', len(prompts))
-
-    def make_imgs(s):
-        imgs = pictures(lambda p, i: image(p, '/tmp/fimg%d.jpg' % i), prompts, len(prompts), 4, float(os.environ.get('LONG_IMG_BUDGET', '2100')))
-        if len(imgs) < 4: raise RuntimeError('images failed: only %d pictures' % len(imgs))
-        return imgs
-
-    def reuse():
-        fs = brain.cached_pictures()
-        if len(fs) < 4: raise RuntimeError('only %d cached pictures' % len(fs))
-        return fs
-    cards = lambda: [heal.text_card([s['text'][:90]], '/tmp/fcard%d.jpg' % k, 1920, 1080, code, k) for k, s in enumerate((j['sections'] * 2)[:12])]
-    imgs = brain.run('images', make_imgs, alt={'reuse-cached': reuse, 'text-cards': cards})
-    imgs = fill(imgs, min(len(prompts), max(len(imgs), 16)))
-    os.environ['LIPSYNC'] = '1'
-
-    def make_clips(s):
-        clips = {}
-        for i in range(min(len(imgs), 8)):  # really animated scenes while free GPU lasts, else still pictures
-            try: clips[i] = hf_clip(imgs[i], prompts[i] + ', characters moving as the scene needs: walking, running, dancing, fighting, talking with lip movement, animated film', 200 + i); print('animated', i)
-            except Exception as e: print('animation skipped', e); break
-        return clips
-    clips = brain.run('animation', make_clips, optional=True) or {}
-
-    def make_video(s):
-        if s == 'simple-slideshow': path = heal.slideshow(imgs, audio, '/tmp/film.mp4', 1920, 1080, 30)
-        else: path = heal.video(lambda: build(imgs, audio, clips, '/tmp/film.mp4'), imgs, audio, '/tmp/film.mp4', 1920, 1080, 30)
-        print('video', dur(path), 's', len(imgs), 'pictures', len(clips), 'animated')
-        return heal.ensure_video(path, imgs, audio, 1920, 1080, 30, j.get('genre', ''), [j.get('title_en', '')], code)  # never upload a black video
-    path = brain.run('render', make_video, [n for n in brain.STEPS['render'] if n != 'no-hook'])
-    path = heal.add_music(path, 'light' if re.search(r'Comedy|Friendship|Romance', str(j.get('genre', ''))) else 'cinematic', day)  # soft CC0 bed, ducked under the voice
-    j['music'] = heal.MUSIC.get('credit', '')
-    th = thumbnail(j, j.get('genre', 'Short Film'), imgs[0], code, imgs[1:], ('EP %d' % ep) if kind == 'series' else 'SHORT FILM')
-    os.environ['PENDING_THUMB'] = th or ''  # kept with the video if the YouTube daily limit makes it wait
-    if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
-    if 'en' not in j['titles']: j['titles']['en'] = j['title_en']
-    os.environ['LONG'] = '1'
-    vid = brain.run('upload', lambda s: heal.upload(_up, path, j, code, 'Animated ' + ('Series' if kind == 'series' else 'Short Film'))); print('uploaded: https://youtu.be/' + vid)
-    set_thumb(vid, th)
-    captions(vid, text, dur(audio), lang, [(c, n) for c, n in LOC if c != code][:4])
-    if kind == 'series':
-        json.dump({'title': title, 'genre': series.get('genre') or j.get('genre'), 'characters': series.get('characters') or j.get('characters'),
-                   'episode': ep, 'recap': j.get('recap', '')}, open('series.json', 'w'), ensure_ascii=False)
+    # TECH-ONLY channel: films and series are disabled (also when the workflow is run by hand) - nothing non-tech is uploaded
+    heal.reason('disabled', 'films / series are disabled - this channel uploads technology videos only')
+    raise SystemExit(2)

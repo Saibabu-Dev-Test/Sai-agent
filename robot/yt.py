@@ -536,24 +536,27 @@ def upload(path, j, code, tag):
     tt = j.get('titles') or {}
     sx = '' if os.environ.get('LONG') else ' #Shorts'
     ep = ' | Ep %d' % (day_index() + 1) if tag in ('Ramayanam', 'Mahabharatam', 'BhagavadGita') else ''  # daily episode: 2026-12-06 = Ep 1
-    def T(c): return ((re.sub(r'\s*\|?\s*(Ep|Episode)\s*\d+', '', tt.get(c) or tt.get('en') or tag).strip()[:80] + ep + sx))[:100]
+    def T(c): return ((re.sub(r'\s*\|?\s*(Ep|Episode)\s*\d+', '', tt.get(c) or tt.get('en') or tag).strip()[:93 if j.get('tech') else 80] + ep + sx))[:100]
     # Hashtags: up to 10 that match the topic, no generic spam tags (YouTube ignores ALL hashtags if a video has more than 60; first 3 show above the title)
     lang = {'te': 'telugu', 'hi': 'hindi', 'ta': 'tamil', 'kn': 'kannada', 'ml': 'malayalam', 'en': 'english'}.get(code, 'telugu')
     base = ['Shorts'] if sx else []
-    base += [lang, lang + 'stories', lang + 'news' if 'news' in tag.lower() else lang + 'story', 'India']
+    base += ['TeluguTech', 'TechNews', 'telugu'] if j.get('tech') else [lang, lang + 'stories', lang + 'news' if 'news' in tag.lower() else lang + 'story', 'India']
     hs, seen = [], set()
     for h in [re.sub(r'\W', '', x) for x in (j.get('hashtags') or []) + tag.split() + base]:
         if h and h.lower() not in seen and len(hs) < 10: seen.add(h.lower()); hs.append(h)
     cr = j.get('credits') or []
     own = ('Based on live news reports (%s). Voice made with AI tools; photos of real people are real photos (credits below), never AI-made.' % ', '.join((j.get('sources') or [])[:4] or ['Google News'])) if j.get('trend') else 'Story, voice and pictures are my own, made with AI tools.'
     mus = j.get('music') or heal.MUSIC.get('credit', '')  # CC0 needs no credit, we still name the artist
-    desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + own + ('\n\nPhoto credits:\n' + '\n'.join('- ' + c for c in cr[:8]) if cr else '') + ('\n\n' + mus if mus else '') + '\n\n' + ' '.join('#' + h for h in hs)
+    if j.get('tech'):  # tech channel: description already carries sources, clip credits and disclaimers (tech.description)
+        desc = (j.get('description') or '') + ('\n\n' + mus if mus and mus not in (j.get('description') or '') else '') + '\n\n' + ' '.join('#' + h for h in hs)
+    else:
+        desc = (j.get('description') or '') + '\n\n' + '\n'.join(tt.get(c, '') for c, _ in LOC if tt.get(c)) + '\n\n' + own + ('\n\nPhoto credits:\n' + '\n'.join('- ' + c for c in cr[:8]) if cr else '') + ('\n\n' + mus if mus else '') + '\n\n' + ' '.join('#' + h for h in hs)
     tags, n = [], 0  # tags box: max 500 characters
     for t in (j.get('tags') or []) + tag.split() + hs:
         t = str(t).strip().lstrip('#')
         if t and t.lower() not in [x.lower() for x in tags] and n + len(t) + 3 < 480: tags.append(t); n += len(t) + 3
     meta = {'snippet': {'title': T(code), 'description': desc[:4900], 'tags': tags,
-                        'categoryId': '27', 'defaultLanguage': code, 'defaultAudioLanguage': code},
+                        'categoryId': '28' if j.get('tech') else '27', 'defaultLanguage': code, 'defaultAudioLanguage': code},
             'status': publish_status(),
             'localizations': {c: {'title': T(c), 'description': desc[:4900]} for c, _ in LOC if tt.get(c)}}
     vid = open(path, 'rb').read()
@@ -565,7 +568,7 @@ def upload(path, j, code, tag):
     try:  # full script, so the app can open it when the video is tapped
         txt = j.get('narration') or '\n\n'.join(x.get('text', '') for x in j.get('sections') or [])
         json.dump({'vid': vid_id, 'url': 'https://youtu.be/' + vid_id, 'title': T(code), 'lang': code, 'tag': tag, 'script': txt,
-                   'story': os.environ.get('STORY_ID', ''), 'topic': (j.get('trend') or {}).get('title', ''), 'credits': j.get('credits') or [], 'time': time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 19800))},
+                   'story': os.environ.get('STORY_ID', ''), 'topic': (j.get('trend') or {}).get('title', '') or j.get('topic', ''), 'credits': j.get('credits') or [], 'time': time.strftime('%Y-%m-%d %H:%M', time.gmtime(time.time() + 19800))},
                   open('/tmp/script.json', 'w'), ensure_ascii=False)
     except Exception as e: print('script save skipped', e)
     return vid_id
@@ -638,70 +641,8 @@ def captions(vid, text, total, src_lang, targets):
 if __name__ == '__main__':
     if os.environ.get('FILM') == 'pending':  # due.py: a finished video waited for the YouTube daily limit -> upload it now
         import pending; raise SystemExit(pending.main())
-    import brain  # agent loop: every big step tries smart alternatives (LLM picks the next one) until one works
-    token(); print('youtube login ok')  # fail fast before making the video
-    slot, code, lang, voice, subj, tag = plan()
-    print('slot', slot, lang, '|', subj)
-    j = brain.run('script', lambda s: script(subj, lang)); print('narration:', j['narration'][:200])
-    audio = brain.run('voice', lambda s: fit_length(j, voice, lang))  # 2:00 - 2:50
-    need = need_imgs(audio); print('pictures needed:', need)
-    tp = j.get('trend'); people = bool(tp and tp.get('person'))
-
-    def card_imgs(n):
-        cards = [c for c in (j.get('cards') or []) if c] or [(tp or {}).get('title') or str(tag)]
-        cards += [x['title'] for x in (tp or {}).get('news', []) if x.get('title')][:6]
-        cards += [str(x)[:90] for x in (j.get('scenes') or [])] if not tp else []
-        return [heal.text_card([cards[k % len(cards)]], '/tmp/card%d.jpg' % k, 1080, 1920, code, k) for k in range(max(4, min(n, 12)))]
-
-    def make_imgs(s):
-        heal.CREDITS.clear()
-        if tp:  # real people = their ORIGINAL photos only (Wikimedia, credited); AI pictures only for non-person scenes
-            w = tp.get('wiki') or {}
-            imgs = heal.real_photos(w.get('title') or tp['title'], min(8, need), 1080, 1920, '/tmp/real', w.get('image'),
-                                    [(n.get('picture'), n.get('source')) for n in tp.get('news', []) if n.get('picture')] + ([(tp.get('picture'), tp.get('picture_source'))] if tp.get('picture') else []))
-            if not tp.get('person'):
-                imgs += pictures(lambda p, k: image(p + ', no people, no faces', 10 + k), expand(j.get('scenes', []), need - len(imgs)), need - len(imgs), 0)
-            cards = [c for c in (j.get('cards') or []) if c] or [tp['title']]
-            cards += [n['title'] for n in tp.get('news', []) if n.get('title')][:6]
-            for k in range(max(0, min(need - len(imgs), len(cards), 12))): imgs.append(heal.text_card([cards[k]], '/tmp/card%d.jpg' % k, 1080, 1920, code, k))
-            j['credits'] = list(heal.CREDITS)
-        else:
-            imgs = pictures(lambda p, k: image(p, k), expand(j['scenes'], need), need)
-        if len(imgs) < 4: raise RuntimeError('images failed: only %d pictures' % len(imgs))
-        return imgs
-
-    def reuse():
-        fs = brain.cached_pictures(people)
-        if len(fs) < 4: raise RuntimeError('only %d cached pictures' % len(fs))
-        return fs
-    imgs = brain.run('images', make_imgs, people=people, alt={'reuse-cached': reuse, 'text-cards': lambda: card_imgs(need)})
-    if tp: j['credits'] = list(heal.CREDITS)
-    imgs = fill(imgs, need)
-    mot = j.get('motions') or []
-    ANIM = slot in (0, 4, 5)
-    if ANIM: os.environ['LIPSYNC'] = '1'  # full animation only for Ramayanam, Mahabharatam, Gita (free GPU is limited); news/facts = still pictures
-
-    def make_clips(s):
-        clips = {}
-        for i, f in enumerate(imgs[:4] if ANIM and not tp else []):  # real animation (first scenes) while free GPU quota lasts
-            try: clips[i] = hf_clip(f, (mot[i] if i < len(mot) else j['scenes'][i % len(j['scenes'])]) + ', characters move naturally: walking, talking with lip movement, gestures, as the scene needs', i); print('animated scene', i)
-            except Exception as e: print('animation skipped', i, e); break
-        return clips
-    clips = brain.run('animation', make_clips, optional=True) or {}
-    try:  # big hook text on the first 2.5 seconds (Shorts feed shows the first frame)
-        from thumb import make_hook_png
-        os.environ['HOOK_PNG'] = make_hook_png(j.get('hook') or str(tag), re.sub(r'\s*#\w+', '', (j.get('titles') or {}).get(code, '')), code)
-    except Exception as e: print('hook text skipped', e)
-
-    def make_video(s):
-        if s == 'simple-slideshow': path = heal.slideshow(imgs, audio, '/tmp/short.mp4', 1080, 1920, 30, VID_MAX)
-        else: path = heal.video(lambda: animate(imgs, audio, clips), imgs, audio, '/tmp/short.mp4', 1080, 1920, 30, VID_MAX)
-        print('video', dur(path), 's,', len(imgs), 'pictures,', len(clips), 'animated scenes')
-        return heal.ensure_video(path, imgs, audio, 1080, 1920, 30, (tp or {}).get('title', ''), j.get('cards') or [], code, people,
-                                 min_dur=SHORT_MIN, max_dur=VID_MAX + 3)  # never upload a black / too short / too long Short
-    path = brain.run('render', make_video)
-    path = heal.add_music(path, 'calm' if (slot in (0, 4, 5) or story()) else 'light', day_index() + slot)  # soft CC0 bed, ducked under the voice
-    j['music'] = heal.MUSIC.get('credit', '')
-    if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
-    vid = brain.run('upload', lambda s: heal.upload(upload, path, j, code, tag)); print('uploaded: https://youtube.com/shorts/' + vid)
-    captions(vid, j['narration'], dur(audio), lang, [('en', 'English')] if code != 'en' else [('hi', 'Hindi')])  # 1 extra language per Short (free API daily limit)
+    # TECH-ONLY channel: every Short is made by tech.py from real tech news (stories / epics / trending are disabled, also for manual runs)
+    if os.environ.get('STORY_ID') or os.environ.get('STORY_FILE'):
+        heal.reason('disabled', 'creator stories are disabled - this channel uploads technology videos only'); raise SystemExit(2)
+    import tech
+    tech.make('short', int(os.environ.get('SLOT') or 0), None, not os.environ.get('NO_UPLOAD'))

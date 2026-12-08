@@ -190,52 +190,8 @@ def set_thumb(vid, path):
     except Exception as e: print('thumbnail not set (channel needs phone verification for custom thumbnails):', getattr(e, 'read', lambda: b'')()[:200] or e)
 
 if __name__ == '__main__':
-    import brain  # agent loop: every big step tries smart alternatives (LLM picks the next one) until one works
-    from yt import token; token(); print('youtube login ok')  # fail fast before making the video
-    slot, code, lang, voice, name, subj = plan()
-    print('long slot', slot, name, lang)
-    j = brain.run('script', lambda s: script(name, subj, lang))
-    text = '\n\n'.join(s['text'] for s in j['sections'])
-    print('words', len(text.split()))
-    from yt import MALE
-    audio = brain.run('voice', lambda s: voice_mp3(text, MALE.get(code, voice), '/tmp/long_voice.mp3'))  # documentary male voice
-    prompts = section_prompts(j['sections'], dur(audio)); print('pictures needed:', len(prompts))
-
-    def make_imgs(s):
-        imgs = pictures(lambda p, i: image(p, '/tmp/limg%d.jpg' % i), prompts, len(prompts), 4, float(os.environ.get('LONG_IMG_BUDGET', '2100')))
-        if len(imgs) < 4: raise RuntimeError('images failed: only %d pictures' % len(imgs))
-        return imgs
-
-    def reuse():
-        fs = brain.cached_pictures()
-        if len(fs) < 4: raise RuntimeError('only %d cached pictures' % len(fs))
-        return fs
-    cards = lambda: [heal.text_card([s['text'][:90]], '/tmp/lcard%d.jpg' % k, 1920, 1080, code, k) for k, s in enumerate((j['sections'] * 2)[:12])]
-    imgs = brain.run('images', make_imgs, alt={'reuse-cached': reuse, 'text-cards': cards})
-    imgs = fill(imgs, min(len(prompts), max(len(imgs), 16)))
-
-    def make_clips(s):
-        clips = {}
-        for i in range(6 if os.environ.get('STORY_ANIM') else 0):  # facts/news videos: still pictures, free GPU saved for stories
-            try: clips[i] = hf_clip(imgs[i], prompts[i] + ', slow cinematic camera motion, natural movement', 100 + i); print('animated', i)
-            except Exception as e: print('animation skipped', e); break
-        return clips
-    clips = brain.run('animation', make_clips, optional=True) or {}
-
-    def make_video(s):
-        if s == 'simple-slideshow': path = heal.slideshow(imgs, audio, '/tmp/long.mp4', 1920, 1080, 30)
-        else: path = heal.video(lambda: build(imgs, audio, clips), imgs, audio, '/tmp/long.mp4', 1920, 1080, 30)
-        print('video', dur(path), 's', len(imgs), 'pictures', len(clips), 'animated')
-        return heal.ensure_video(path, imgs, audio, 1920, 1080, 30, name, [s['text'][:60] for s in j['sections']][:6], code)  # never upload a black video
-    path = brain.run('render', make_video, [n for n in brain.STEPS['render'] if n != 'no-hook'])
-    mood = 'cinematic' if (os.environ.get('STORY_ANIM') or re.search(r'Mystery|Politic', name)) else 'calm' if os.environ.get('STORY_ID') else 'light'
-    path = heal.add_music(path, mood, day_index() + slot); j['music'] = heal.MUSIC.get('credit', '')  # soft CC0 bed, ducked under the voice
-    th = thumbnail(j, name, imgs[0], code, imgs[1:], 'MY STORY' if os.environ.get('STORY_ID') else 'NEW')
-    os.environ['PENDING_THUMB'] = th or ''  # kept with the video if the YouTube daily limit makes it wait
-    if os.environ.get('NO_UPLOAD'): raise SystemExit(0)
-    j['titles'] = {c: re.sub(r'\s*#Shorts', '', t) for c, t in (j.get('titles') or {}).items()}
-    if 'en' not in j['titles'] and j.get('title_en'): j['titles']['en'] = j['title_en']
-    os.environ['LONG'] = '1'
-    vid = brain.run('upload', lambda s: heal.upload(_up, path, j, code, name)); print('uploaded: https://youtu.be/' + vid)
-    set_thumb(vid, th)
-    captions(vid, text, dur(audio), lang, [(c, n) for c, n in LOC if c != code][:5])  # 5 languages: daily caption quota (10k units, 400 each) shared by 9 videos
+    # TECH-ONLY channel: the 21:00 long video is the tech roundup made by tech.py (old topics / stories disabled, also for manual runs)
+    if os.environ.get('STORY_ID') or os.environ.get('STORY_FILE'):
+        heal.reason('disabled', 'creator stories are disabled - this channel uploads technology videos only'); raise SystemExit(2)
+    import tech
+    tech.make('long', None, None, not os.environ.get('NO_UPLOAD'))
