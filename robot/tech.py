@@ -250,15 +250,40 @@ PREG_BAN = r'అల్లం|పసుపు|జీలకర్ర|వాము|
 
 def sentences(t): return [s.strip() for s in re.split(r'(?<=[.!?\u0964])\s+|\n+', t or '') if s.strip()]
 
+TE_UNITS = {'ఒకటి': 1, 'రెండు': 2, 'మూడు': 3, 'నాలుగు': 4, 'ఐదు': 5, 'ఆరు': 6, 'ఏడు': 7, 'ఎనిమిది': 8, 'తొమ్మిది': 9, 'మూడో': 3, 'నాలుగో': 4, 'ఐదో': 5,
+            'ఆరో': 6, 'ఏడో': 7, 'ఎనిమిదో': 8, 'తొమ్మిదో': 9, 'రెండో': 2}
+TE_TEENS = {'పది': 10, 'పదకొండు': 11, 'పన్నెండు': 12, 'పదమూడు': 13, 'పద్నాలుగు': 14, 'పదిహేను': 15, 'పదహారు': 16, 'పదిహేడు': 17, 'పద్దెనిమిది': 18, 'పందొమ్మిది': 19}
+TE_TENS = {'ఇరవై': 20, 'ముప్పై': 30, 'నలభై': 40, 'యాభై': 50, 'అరవై': 60, 'డెబ్బై': 70, 'ఎనభై': 80, 'తొంభై': 90}
+EN_NUMS = dict(zip('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(), range(1, 20)))
+EN_NUMS.update(dict(zip('twenty thirty forty fifty sixty seventy eighty ninety'.split(), range(20, 100, 10))))
+EN_NUMS.update(dict(zip('first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth'.split(), range(1, 13))))
+
+def te_numbers(s):
+    """Numbers written as Telugu words (10 and up: పదకొండు, ఇరవై మూడో ...) -> ints, so spelled numbers are fact-checked too."""
+    out = set()
+    for m in re.finditer('(%s)(?:\\s*(%s))?' % ('|'.join(TE_TENS), '|'.join(TE_UNITS)), s): out.add(TE_TENS[m.group(1)] + (TE_UNITS.get(m.group(2)) or 0))
+    for w, v in TE_TEENS.items():
+        if w in s and not (w == 'పది' and re.search('పది(?:హే|హా|మూ|కొ|నా)', s)): out.add(v)
+    return {str(x) for x in out}
+
+def src_numbers(src):
+    n = nums(src); low = (src or '').lower()
+    for w, v in EN_NUMS.items():
+        if re.search(r'\b%s\b' % w, low): n.add(str(v))
+    for m in re.finditer(r'\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ](one|two|three|four|five|six|seven|eight|nine|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)', low):
+        n.add(str(EN_NUMS[m.group(1)] + EN_NUMS[m.group(2)]))
+    for m in re.finditer(r'\b(\d+)(?:st|nd|rd|th)\b', low): n.add(m.group(1))
+    return n
+
 def nums(s): return {x.replace(',', '').rstrip('.') for x in re.findall(NUM_RE, s or '')}
 
 def fact_filter(text, src, health=False, pregnancy=False):
     """Delete every sentence whose numbers / dates / big-number words / ancient-text names are not in the source, and every
     unsafe health sentence. Returns (kept text, dropped sentences)."""
-    sn = nums(src); low = (src or '').lower(); keep, drop = [], []
+    sn = src_numbers(src); low = (src or '').lower(); keep, drop = [], []
     for s in sentences(text):
         bad = ''
-        miss = [n for n in nums(s) if n not in sn and n.split('.')[0] not in sn]
+        miss = [n for n in nums(s) | te_numbers(s) if n not in sn and n.split('.')[0] not in sn]
         if miss: bad = 'number not in source: ' + ','.join(miss)
         elif re.search(BIG_WORDS, s, re.I) and not nums(s): bad = 'big number word without a source number'
         elif any(m in s and k not in low for m, k in TE_MONTHS.items()): bad = 'month not in source'
@@ -409,10 +434,13 @@ def fit_short(parts, spare, dialect, voice, topic, lo=SHORT_MIN, hi=SHORT_MAX):
     """Voice per segment; < lo -> add a news item / expand a segment from its own source (fact-filtered); > hi -> drop / trim. Max 5 rounds."""
     for rnd in range(5):
         total = voice_parts(parts, voice); say('round %d: voice %.1fs (%d parts)' % (rnd, total, len(parts)))
-        if lo + 3 <= total <= hi: return total
+        if lo + 8 <= total <= hi: return total
         body = [p for p in parts if p.get('src')]
-        if total < lo + 3:
-            short_by = lo + 8 - total
+        if total < lo + 8:
+            short_by = lo + 14 - total
+            have = [set(re.findall(r'[a-z0-9]{3,}', (p.get('title') or '').lower())) for p in body]
+            spare[:] = [x for x in spare if x and len(x.get('text', '')) >= 600 and not any(
+                len(h & set(re.findall(r'[a-z0-9]{3,}', x['title'].lower()))) >= 3 for h in have)]  # rich, and not the same story again
             if spare and len(body) < 5:
                 it = spare.pop(0)
                 try:
@@ -768,6 +796,8 @@ def selftest():
     assert '5000' in t and '49999' not in t and 'డిసెంబర్' not in t and 'బాగుంది' in t, (t, d)
     t, d = fact_filter('అల్లం టీ రిలీఫ్ ఇస్తుంది. ఇది పూర్తిగా నయం అవుతుంది. 500 mg తీసుకోండి. చరక సంహితలో రాశారు.', 'ginger tea relief 500 study', health=True)
     assert 'రిలీఫ్' in t and 'నయం' not in t and 'mg' not in t and 'చరక' not in t, (t, d)
+    assert fact_filter('పదకొండు సంస్థలు చేరాయి. బిల్లీ ఇరవై మూడో పేషెంట్.', 'eleven institutions joined; Billy, the twenty-third patient')[1] == []
+    assert fact_filter('ఇరవై ఐదు సంస్థలు చేరాయి.', 'eleven institutions')[1], 'spelled number not checked'
     assert fact_filter('దీని లక్ష్యం మంచిది. లక్షల మంది వాడతారు.', 'goal')[0] == 'దీని లక్ష్యం మంచిది.'
     t, d = fact_filter('కొంచెం రెస్ట్ తీసుకోండి. అల్లం టీ తాగండి.', 'rest posture', health=True, pregnancy=True); assert 'అల్లం' not in t and 'రెస్ట్' in t
     assert heal.json_reply('```json\n{"a": "x\ny", "b": [1,2,],}\n```')['b'] == [1, 2]
