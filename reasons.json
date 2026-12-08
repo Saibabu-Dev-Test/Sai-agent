@@ -1286,83 +1286,98 @@
       "why": "not a code bug (length: video length 94.8s is under the 120s minimum (voice 94s) - NOT uploaded) - fallbacks / user action needed, no patch",
       "provider": null
      }
+    },
+    {
+     "ok": false,
+     "kind": "length",
+     "msg": "video length 101.8s is under the 120s minimum (voice 101s) - NOT uploaded",
+     "ts": 1796721269,
+     "time": "2026-12-08 14:44",
+     "run": "48022616785",
+     "doctor": {
+      "result": "skipped",
+      "file": null,
+      "sha": null,
+      "why": "not a code bug (length: video length 101.8s is under the 120s minimum (voice 101s) - NOT uploaded) - fallbacks / user action needed, no patch",
+      "provider": null
+     }
     }
    ],
    "last": {
     "ok": false,
     "kind": "length",
-    "msg": "video length 94.8s is under the 120s minimum (voice 94s) - NOT uploaded",
-    "ts": 1796719523,
-    "time": "2026-12-08 14:15",
-    "run": "48017401750",
+    "msg": "video length 101.8s is under the 120s minimum (voice 101s) - NOT uploaded",
+    "ts": 1796721269,
+    "time": "2026-12-08 14:44",
+    "run": "48022616785",
     "doctor": {
      "result": "skipped",
      "file": null,
      "sha": null,
-     "why": "not a code bug (length: video length 94.8s is under the 120s minimum (voice 94s) - NOT uploaded) - fallbacks / user action needed, no patch",
+     "why": "not a code bug (length: video length 101.8s is under the 120s minimum (voice 101s) - NOT uploaded) - fallbacks / user action needed, no patch",
      "provider": null
     }
    },
    "brain": {
     "script": {
      "default": {
-      "ok": 2,
+      "ok": 3,
       "fail": 0
      }
     },
     "voice": {
      "default": {
-      "ok": 2,
+      "ok": 3,
       "fail": 0
      }
     },
     "images": {
      "default": {
-      "ok": 2,
+      "ok": 3,
       "fail": 0
      }
     },
     "animation": {
      "default": {
-      "ok": 2,
+      "ok": 3,
       "fail": 0
      }
     },
     "render": {
      "default": {
       "ok": 0,
-      "fail": 2,
+      "fail": 3,
       "err": "SystemExit(6)"
      },
      "no-clips": {
       "ok": 0,
-      "fail": 2,
+      "fail": 3,
       "err": "SystemExit(6)"
      },
      "fast-encode": {
       "ok": 0,
-      "fail": 2,
+      "fail": 3,
       "err": "SystemExit(6)"
      },
      "no-hook": {
       "ok": 0,
-      "fail": 2,
+      "fail": 3,
       "err": "SystemExit(6)"
      },
      "fewer-pictures": {
       "ok": 0,
-      "fail": 2,
+      "fail": 3,
       "err": "SystemExit(6)"
      },
      "simple-slideshow": {
       "ok": 0,
-      "fail": 2,
+      "fail": 3,
       "err": "SystemExit(6)"
      },
      "doctor": {
       "ok": 0,
-      "fail": 2,
-      "err": "RuntimeError: doctor: not a code bug (length: video length 94.8s is under the 120s minimum (voice 94s) - NOT uploaded) - fallbacks / user action needed, no patc"
+      "fail": 3,
+      "err": "RuntimeError: doctor: not a code bug (length: video length 101.8s is under the 120s minimum (voice 101s) - NOT uploaded) - fallbacks / user action needed, no pa"
      }
     }
    }
