@@ -654,7 +654,7 @@ def description(j, parts, clips, kind, health, chapters=None):
     src = []
     for p in parts:
         if p.get('link') and p['link'] not in [x[1] for x in src]: src.append((p['source'], p['link'], p.get('title', '')))
-    lines = [j.get('description', '').strip(), '']
+    lines = [j.get('description', '').strip(), 'Telugu narration in %s style.' % j.get('_dialect', ''), '']
     if chapters: lines += ['Chapters:'] + chapters + ['']
     lines += ['Sources (all facts in this video come only from these):'] + ['- %s: %s' % (s, l) for s, l, _ in src]
     if health: lines += ['', 'Disclaimer: ' + DISCLAIMER_EN]
@@ -666,7 +666,7 @@ def titles(j, dialect, kind):
     tag = DIALECTS[dialect]['tag']; sx = 7 if kind == 'short' else 0  # room for ' #Shorts'
     te, en = str(j.get('title_te') or '').strip(), str(j.get('title_en') or '').strip()
     both = ('%s | %s %s' % (te, en, tag)).strip()
-    if len(both) > 100 - sx: both = ('%s | %s' % (te, en))[:100 - sx]
+    if len(both) > 100 - sx: both = ('%s | %s' % (te, en))[:100 - sx]  # Telugu + English first; the dialect tag only when it fits (it is also in tags + description)
     return {'te': both, 'en': ('%s %s' % (en, tag))[:100 - sx]}
 
 def save_used(parts):
@@ -740,7 +740,7 @@ def make(kind='short', slot=None, dialect=None, upload=True, out=None):
         if total < LONG_MIN: heal.reason('length', 'roundup only %.0fs' % total); raise SystemExit(6)
     join_voice(parts, out_voice)
     total = heal._dur(out_voice) + 0.8
-    j['_title'] = titles(j, dialect, kind)['te']
+    j['_title'] = titles(j, dialect, kind)['te']; j['_dialect'] = DIALECTS[dialect]['name']
     write_script(parts, j)
     say('voice %.1fs, %d parts' % (total, len(parts)))
     clips = Clips(W, H)
