@@ -236,7 +236,10 @@ def seg_prompt(it, dialect, words, role='news', topic=''):
             '"visual": "3 different English stock-video search terms (1-3 words each, generic scenes, no brand names, no logos), comma separated", '
             '"people": "full names of real, named people this story is about (as written in the source), comma separated, or empty", '
             '"text": "the spoken narration"}\nThis is a MIDDLE part: no greeting, no opening question hook, no like/subscribe line (the intro and the ending are separate). '
-            'Use 3-5 of the dialect words above naturally in this part.' %
+            'Use 3-5 of the dialect words above naturally in this part.\n'
+            'FULL INFORMATION: cover every useful fact the source gives about this story - what it is, who made it / who is involved, where, how it works in simple words, '
+            'key features or results, price/launch/availability (only if in the source), and why it matters to a normal Telugu viewer. Do not skip facts the source has; '
+            'never add facts it does not have.' %
             (topic, _source_block(it), r, dialect_rules(dialect), FACTS, SAFE if it.get('health') else '', words))
 
 NUM_RE = r'\d+(?:[.,]\d+)*'
