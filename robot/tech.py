@@ -608,7 +608,8 @@ def build_visuals(parts, clips, fallback_q, total, w, h, fps=30, piece_len=4.5, 
             fr = cuts[j + 1] - cuts[j]; L = fr / fps; done = False
             for _ in range(len(got)):
                 c, f, d = got[ci % len(got)]; ci += 1
-                off = random.uniform(0.3, max(0.3, d - L - 0.3)) if d > L + 0.8 else 0.0
+                lo_off = 3.0 if d > L + 6 else 0.3  # skip the first seconds (title cards / intros of Commons clips)
+                off = random.uniform(lo_off, max(lo_off, d - L - 1.0)) if d > L + 1.3 else 0.0
                 if d < L: off = 0.0
                 out = '%s_%d_%d.mp4' % (prefix, i, j)
                 try:
