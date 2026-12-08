@@ -139,6 +139,14 @@ def original_article(title):
         if ov >= 0.6 and (not best or ov > best[0]): best = (ov, u)
     return best[1] if best else None
 
+SITES = {'timesofindia.indiatimes.com': 'Times of India', 'ndtv.com': 'NDTV', 'thehindu.com': 'The Hindu', 'hindustantimes.com': 'Hindustan Times',
+         'indianexpress.com': 'Indian Express', 'livemint.com': 'Mint', 'economictimes.indiatimes.com': 'Economic Times', 'reuters.com': 'Reuters', 'bbc.com': 'BBC',
+         'wired.com': 'Wired', 'cnbc.com': 'CNBC', 'msn.com': 'MSN', 'theverge.com': 'The Verge', 'engadget.com': 'Engadget'}
+
+def site_name(u):
+    d = re.sub(r'^www\.', '', urllib.parse.urlparse(u).netloc.lower())
+    return next((v for k, v in SITES.items() if d == k or d.endswith('.' + k)), d)
+
 def enrich(it):
     """Make sure an item carries real source text: feed text, else the article page. Google News items: the original article is found
     via Bing News RSS and read; if it cannot be read, only the headline is a fact."""
@@ -147,7 +155,7 @@ def enrich(it):
         if u:
             t = page_text(u)
             if len(t) > 400:
-                it['gn_link'] = it['link']; it['link'] = u; it['text'] = t; it['source'] = it.get('source') or urllib.parse.urlparse(u).netloc
+                it['gn_link'] = it['link']; it['link'] = u; it['text'] = t; it['source'] = site_name(u)
                 say('original article found for', it['title'][:60], '->', u[:90])
     if len(it.get('text', '')) < 500 and 'news.google.com' not in it['link']:
         t = page_text(it['link'])
@@ -225,7 +233,8 @@ def seg_prompt(it, dialect, words, role='news', topic=''):
     return ('You write one part of a Telugu YouTube video (%s).\n%s\n%s\n%s%s%s\nAbout %d words.\n'
             'Reply ONLY JSON: {"label": "English name of the product / tech / topic as in the source, max 4 words", '
             '"visual": "3 different English stock-video search terms (1-3 words each, generic scenes, no brand names, no logos), comma separated", '
-            '"text": "the spoken narration"}' %
+            '"text": "the spoken narration"}\nThis is a MIDDLE part: no greeting, no opening question hook, no like/subscribe line (the intro and the ending are separate). '
+            'Use 3-5 of the dialect words above naturally in this part.' %
             (topic, _source_block(it), r, dialect_rules(dialect), FACTS, SAFE if it.get('health') else '', words))
 
 NUM_RE = r'\d+(?:[.,]\d+)*'
@@ -289,6 +298,7 @@ def make_part(it, dialect, words, role, topic):
         text = yt.clarity(text, 'Telugu', 'Keep the %s dialect words and tone. %s Keep only facts from this source:\n%s' % (DIALECTS[dialect]['name'], FACTS, it['text'][:2000]), 'Telugu tech news video')
     except Exception as e: say('clarity skipped', str(e)[:80])
     text, _ = fact_filter(text, it['text'], it.get('health'), it.get('pregnancy'))
+    text = ' '.join(x for x in sentences(text) if not re.search(r'సబ్‌?స్క్రైబ్|subscribe|లైక్ చేయ', x, re.I))  # only the ending asks for that
     if len(text.split()) < 12: raise heal.BadReply('part too short after the fact filter')
     vis = [v.strip() for v in re.split(r'[,;]', str(j.get('visual') or '')) if v.strip()][:3]
     return {'kind': role, 'label': (str(j.get('label') or it.get('label') or it['title'])[:40]).strip(), 'visual': vis, 'text': text, 'src': it['text'],
@@ -431,7 +441,7 @@ def fit_short(parts, spare, dialect, voice, topic, lo=SHORT_MIN, hi=SHORT_MAX):
     return total
 
 # ---------------- copyright-free video clips ----------------
-BAD_CLIP = r'advert|commercial|trailer|teaser|promo|launch|keynote|unboxing|\blogo\b|youtube|music video|intro\b|announcement|presentation|webinar|lecture|interview|news report|press conference|animation'
+BAD_CLIP = r'talk\b|speech|speaking|vlog|tedx|testimon|explains|podcast|advert|commercial|trailer|teaser|promo|launch|keynote|unboxing|\blogo\b|youtube|music video|intro\b|announcement|presentation|webinar|lecture|interview|news report|press conference|animation'
 OK_LIC = r'^(?:CC0|Public domain|PD\b|PD-|CC BY \d|CC-BY-\d|CC BY$|Attribution)'
 
 class Clips:
