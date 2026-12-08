@@ -1046,51 +1046,52 @@
       "why": "not a code bug (length: video length 113.6s is under the 120s minimum (voice 113s) - NOT uploaded) - fallbacks / user action needed, no patch",
       "provider": null
      }
+    },
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1796702902,
+     "time": "2026-12-08 09:38",
+     "run": "47981621244"
     }
    ],
    "last": {
-    "ok": false,
-    "kind": "length",
-    "msg": "video length 113.6s is under the 120s minimum (voice 113s) - NOT uploaded",
-    "ts": 1796701674,
-    "time": "2026-12-08 09:17",
-    "run": "47980847093",
-    "doctor": {
-     "result": "skipped",
-     "file": null,
-     "sha": null,
-     "why": "not a code bug (length: video length 113.6s is under the 120s minimum (voice 113s) - NOT uploaded) - fallbacks / user action needed, no patch",
-     "provider": null
-    }
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1796702902,
+    "time": "2026-12-08 09:38",
+    "run": "47981621244"
    },
    "brain": {
     "script": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "voice": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "images": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "animation": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "render": {
      "default": {
-      "ok": 0,
+      "ok": 1,
       "fail": 1,
       "err": "SystemExit(6)"
      },
@@ -1123,6 +1124,12 @@
       "ok": 0,
       "fail": 1,
       "err": "RuntimeError: doctor: not a code bug (length: video length 113.6s is under the 120s minimum (voice 113s) - NOT uploaded) - fallbacks / user action needed, no pa"
+     }
+    },
+    "upload": {
+     "default": {
+      "ok": 1,
+      "fail": 0
      }
     }
    }
