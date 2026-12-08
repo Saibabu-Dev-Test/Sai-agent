@@ -95,6 +95,8 @@ def retry(fn, tries=3, base=4, what='', dead_key=None):
             busy402 = soft and code_of(e) == 402
             if dead_key and is_dead(e) and not busy402: DEAD[dead_key] = short_err(e)[:120]; say(what or dead_key, 'off for this run:', short_err(e)); break
             ra = retry_after(e)
+            mw = re.search(r'wait (\d+) seconds', getattr(e, 'body', '') or '')
+            if busy402 and mw and k < tries - 1: w = int(mw.group(1)) + 2; say(what, 'free limit, waiting %ds as the provider asks' % w); time.sleep(w); continue
             if code_of(e) == 429 and ra:
                 if ra > 90 or k >= tries - 1:
                     if dead_key: DEAD[dead_key] = 'rate limited (Retry-After %ds)' % ra

@@ -231,7 +231,7 @@ def seg_prompt(it, dialect, words, role='news', topic=''):
 NUM_RE = r'\d+(?:[.,]\d+)*'
 TE_MONTHS = {'జనవరి': 'jan', 'ఫిబ్రవరి': 'feb', 'మార్చి': 'mar', 'ఏప్రిల్': 'apr', 'జూన్': 'jun', 'జూలై': 'jul', 'ఆగస్టు': 'aug', 'సెప్టెంబర్': 'sep',
              'అక్టోబర్': 'oct', 'నవంబర్': 'nov', 'డిసెంబర్': 'dec'}
-BIG_WORDS = r'లక్ష|కోటి|కోట్ల|వేల\b|వెయ్యి|శాతం|million|billion|crore|lakh|percent'
+BIG_WORDS = r'లక్ష(?:ల|\s|$|\.)|కోటి|కోట్ల|వేల(?:\s|$|\.)|వెయ్యి|శాతం|million|billion|crore|lakh|percent'  # not లక్ష్యం (goal)
 ANCIENT = {'చరక': 'charaka', 'సుశ్రుత': 'sushruta', 'అష్టాంగ': 'ashtanga', 'సిద్ధ': 'siddha', 'ఆయుర్వేద': 'ayurved', 'పతంజలి': 'patanjali',
            'Charaka': 'charaka', 'Sushruta': 'sushruta', 'Ashtanga': 'ashtanga', 'Siddha': 'siddha', 'Ayurved': 'ayurved'}
 BANNED = (r'zero side|no side effect|100\s*%|\bcures?\b|cure all|క్యూర్|నయం అవుతుంది|పూర్తిగా నయం|పూర్తిగా తగ్గిపోతుంది|సైడ్ ఎఫెక్ట్స్ (?:ఉండవు|లేవు|ఏమీ)|'
@@ -376,7 +376,7 @@ def voice_parts(parts, voice, tag='s'):
     files = []
     for i, p in enumerate(parts):
         if p.get('audio') and os.path.exists(p['audio']) and p.get('voiced') == p['text']: files.append(p['audio']); continue
-        f = '/tmp/tv_%s%d.mp3' % (tag, i)
+        f = '/tmp/tv_%s%d_%d.mp3' % (tag, i, int(time.time() * 1000) % 10**9)  # unique: parts can be inserted / removed between rounds
         yt.voice_mp3(p['text'], voice, f); p['audio'] = f; p['voiced'] = p['text']; p['dur'] = heal._dur(f)
         files.append(f)
     return sum(p['dur'] for p in parts) + GAP * (len(parts) - 1)
@@ -680,7 +680,11 @@ def make(kind='short', slot=None, dialect=None, upload=True, out=None):
         ps = [p for p in ps if len(p['text'].split()) >= 12]
         j = frame(ps, dialect, kind, tname, health, preg, youth)
         return ps, j
-    parts, j = brain.run('script', do_script)
+    cache = '/tmp/tech_parts_%s.json' % kind
+    if os.environ.get('TECH_REUSE_SCRIPT') and os.path.exists(cache): parts, j = json.load(open(cache)); say('script reused from', cache)
+    else:
+        parts, j = brain.run('script', do_script)
+        json.dump([parts, j], open(cache, 'w'), ensure_ascii=False)  # a restarted run (doctor / manual) can reuse it
     hook = {'kind': 'hook', 'label': j.get('hook_words') or tname, 'text': j['hook'], 'visual': parts[0].get('visual', [])}
     outro = {'kind': 'outro', 'label': '', 'text': j['outro'], 'visual': parts[-1].get('visual', [])}
     parts = [hook] + parts + [outro]
@@ -754,6 +758,7 @@ def selftest():
     assert '5000' in t and '49999' not in t and 'డిసెంబర్' not in t and 'బాగుంది' in t, (t, d)
     t, d = fact_filter('అల్లం టీ రిలీఫ్ ఇస్తుంది. ఇది పూర్తిగా నయం అవుతుంది. 500 mg తీసుకోండి. చరక సంహితలో రాశారు.', 'ginger tea relief 500 study', health=True)
     assert 'రిలీఫ్' in t and 'నయం' not in t and 'mg' not in t and 'చరక' not in t, (t, d)
+    assert fact_filter('దీని లక్ష్యం మంచిది. లక్షల మంది వాడతారు.', 'goal')[0] == 'దీని లక్ష్యం మంచిది.'
     t, d = fact_filter('కొంచెం రెస్ట్ తీసుకోండి. అల్లం టీ తాగండి.', 'rest posture', health=True, pregnancy=True); assert 'అల్లం' not in t and 'రెస్ట్' in t
     assert heal.json_reply('```json\n{"a": "x\ny", "b": [1,2,],}\n```')['b'] == [1, 2]
     try: heal.json_reply('sorry I cannot'); raise AssertionError('bad reply accepted')
