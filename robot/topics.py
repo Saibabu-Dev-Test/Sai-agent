@@ -69,7 +69,7 @@ HUMANS = [
      'feeds': ['verge', 'engadget', 'ars-gadgets', 'gn-tech'],
      'kw': r'accessib|assistive|blind|visually impaired|deaf|hearing|wheelchair|prosthe|bionic|paraly|neuralink|blindsight|brain implant|brain-computer|\bBCI\b|'
            r'exoskeleton|disabilit|medical device|health tech|diagnos|surgery|surgical|glucose|sign language|screen reader|implant|stroke|elderly|seniors|'
-           r'farm|agri|crop|student|education|learning|safety|sos|emergency|disaster|flood|earthquake|cyclone|climate|patients?|hospital|cancer|heart'},
+           r'farm|agri|crop|students?|edtech|e-learning|safety (?:app|device|feature|tech)|\bSOS\b|emergency alert|early warning|disaster|flood|earthquake|cyclone|climate tech|patients?|hospital|cancer|heart'},
     {'id': 'b', 'name': 'Miracle science that helps people', 'health': False,
      'themes': [('breakthrough', ['medical breakthrough', 'gene therapy', 'new treatment trial results', 'space discovery', 'climate science breakthrough'])],
      'feeds': ['sd-science', 'sd-health', 'medicalxpress', 'gn-science', 'gn-health'],

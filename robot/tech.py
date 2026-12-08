@@ -105,9 +105,9 @@ def load_used():
 
 def is_tech(text): return bool(re.search(TECH_KW, text or '', re.I))
 
-def gather(feeds, queries, kw, used, hours=36, max_days=None, need=3):
+def gather(feeds, queries, kw, used, hours=36, max_days=None, need=3, title_only=False):
     """Fresh items matching kw from the feeds + Google News searches; newest and richest first; deduped against used + each other."""
-    now = time.time(); seen = set(); out = []
+    now = time.time(); seen = set(); out = []; sims = []
     pool = []
     for f in feeds: pool += feed(f)
     for q in queries: pool += gnews(q, max(2, int(math.ceil(hours / 24))))
@@ -116,17 +116,39 @@ def gather(feeds, queries, kw, used, hours=36, max_days=None, need=3):
             k = norm_key(it['title'])
             if it['link'] in used or k in used or k in seen or it['link'] in seen: continue
             if it['ts'] and now - it['ts'] > windows * 3600: continue
-            blob = it['title'] + ' ' + it['text'][:600]
+            blob = it['title'] + ('' if title_only else ' ' + it['text'][:600])
             if not re.search(kw, blob, re.I) or re.search(SKIP_KW, it['title'], re.I): continue
-            seen.add(k); seen.add(it['link']); out.append(it)
+            ws = set(re.findall(r'[a-z0-9]{3,}', it['title'].lower()))
+            if any(len(ws & o) / max(1, min(len(ws), len(o))) >= 0.5 for o in sims): continue  # same story from another outlet
+            seen.add(k); seen.add(it['link']); out.append(it); sims.append(ws)
         if len(out) >= need: break
         if max_days and windows == hours and queries:  # nothing fresh enough: widen Google News too
             for q in queries: pool += gnews(q, max_days)
     out.sort(key=lambda x: (-min(len(x['text']), 1500) // 300, -x['ts']))
     return out
 
+def original_article(title):
+    """Google News links cannot be opened directly: find the same story's real article URL in Bing News RSS (free) by title overlap."""
+    try: items = parse_feed(heal.http('https://www.bing.com/news/search?format=rss&q=' + urllib.parse.quote(title[:150]), headers=MOZ, timeout=25), 'bing')
+    except Exception as e: say('bing rss fail', heal.short_err(e)[:80]); return None
+    want = set(re.findall(r'[a-z0-9]{3,}', title.lower()))
+    best = None
+    for x in items:
+        got = set(re.findall(r'[a-z0-9]{3,}', x['title'].lower())); ov = len(want & got) / max(1, len(want))
+        u = urllib.parse.parse_qs(urllib.parse.urlparse(html.unescape(x['link'])).query).get('url', [x['link']])[0]
+        if ov >= 0.6 and (not best or ov > best[0]): best = (ov, u)
+    return best[1] if best else None
+
 def enrich(it):
-    """Make sure an item carries real source text: feed text, else the article page (never for Google News redirect links)."""
+    """Make sure an item carries real source text: feed text, else the article page. Google News items: the original article is found
+    via Bing News RSS and read; if it cannot be read, only the headline is a fact."""
+    if len(it.get('text', '')) < 500 and 'news.google.com' in it['link']:
+        u = original_article(it['title'])
+        if u:
+            t = page_text(u)
+            if len(t) > 400:
+                it['gn_link'] = it['link']; it['link'] = u; it['text'] = t; it['source'] = it.get('source') or urllib.parse.urlparse(u).netloc
+                say('original article found for', it['title'][:60], '->', u[:90])
     if len(it.get('text', '')) < 500 and 'news.google.com' not in it['link']:
         t = page_text(it['link'])
         if len(t) > len(it.get('text', '')): it['text'] = t
@@ -270,7 +292,7 @@ def make_part(it, dialect, words, role, topic):
     if len(text.split()) < 12: raise heal.BadReply('part too short after the fact filter')
     vis = [v.strip() for v in re.split(r'[,;]', str(j.get('visual') or '')) if v.strip()][:3]
     return {'kind': role, 'label': (str(j.get('label') or it.get('label') or it['title'])[:40]).strip(), 'visual': vis, 'text': text, 'src': it['text'],
-            'source': it['source'], 'link': it['link'], 'title': it['title'], 'health': it.get('health'), 'pregnancy': it.get('pregnancy')}
+            'source': it['source'], 'link': it['link'], 'gn_link': it.get('gn_link'), 'title': it['title'], 'health': it.get('health'), 'pregnancy': it.get('pregnancy')}
 
 def frame(parts, dialect, kind, topic_name, health=False, pregnancy=False, youth=False):
     summ = '\n'.join('- %s: %s' % (p['label'], p['text'][:300]) for p in parts)
@@ -308,17 +330,20 @@ def short_sources(slot, used, day=None):
         t = TOPICS[topic]
         pool = gather(t['feeds'], t['gn'], t['kw'], used, 36, None, 6)
         if len(pool) < 3: pool += [x for x in gather(t['feeds'], t['gn'], t['kw'], used | {p['link'] for p in pool}, 72, None, 6)]
-        return t['name'], [dict(x, role='news') for x in pool], t, None, t['clips']
+        return t['name'], [dict(x, role='news') for x in pool[:8]], t, None, t['clips']
     h = humans_sub(d); clips = HUMAN_CLIPS[h['id']]
     th_name, queries = h['themes'][(d // len(HUMANS)) % len(h['themes'])]
+    ft = os.environ.get('HUMANS_THEME', '').strip()  # manual run: force a theme of (a)
+    if ft: th_name, queries = next((t for t in h['themes'] if t[0] == ft), (th_name, queries))
     say('19:00 subtopic (%s) %s | theme %s' % (h['id'], h['name'], th_name))
     if not h['health']:
-        pool = gather(h['feeds'], queries, h['kw'], used, 36, 7, 3)
+        pool = gather(h['feeds'], queries, h['kw'], used, 36, 7, 3, True)
         if len(pool) < 3:  # theme quiet: other themes of this subtopic (fresh first)
             for _, q2 in h['themes']:
                 if len(pool) >= 3: break
-                pool += gather([], q2, h['kw'], used | {p['link'] for p in pool}, 36, 7, 2)
-        return h['name'], [dict(x, role='news') for x in pool], h, h, clips
+                pool += gather([], q2, h['kw'], used | {p['link'] for p in pool}, 36, 7, 2, True)
+        if h['id'] == 'a': pool = [x for x in pool if is_tech(x['title'] + ' ' + x['text'][:300])]  # (a) must be technology that helps people
+        return h['name'], [dict(x, role='news') for x in pool[:8]], h, h, clips
     # health subtopics: reliable seed pages + PubMed proof, plus a fresh reliable news item when there is one
     seeds = SEEDS[h['id']]; seed = seeds[(d // len(HUMANS)) % len(seeds)]
     items = []
@@ -607,7 +632,8 @@ def titles(j, dialect, kind):
     return {'te': both, 'en': ('%s %s' % (en, tag))[:100 - sx]}
 
 def save_used(parts):
-    rec = [{'link': p['link'], 'key': norm_key(p.get('title', '')), 'title': p.get('title', '')[:120], 'ts': int(time.time())} for p in parts if p.get('link')]
+    rec = [{'link': l, 'key': norm_key(p.get('title', '')), 'title': p.get('title', '')[:120], 'ts': int(time.time())}
+           for p in parts for l in (p.get('link'), p.get('gn_link')) if l]
     json.dump(rec, open(USED_NEW, 'w'), ensure_ascii=False)
 
 def write_script(parts, j, path=SCRIPT_TXT):
@@ -639,8 +665,10 @@ def make(kind='short', slot=None, dialect=None, upload=True, out=None):
         first += [dict(x, role='news') for x in got[:2]]
         health = youth = preg = False; fallback_q = TOPICS['ai']['clips'] + TOPICS['mobiles']['clips']; per = 120
         if len(first) < 3: heal.reason('provider', 'not enough fresh tech news for the roundup'); raise SystemExit(8)
-    say('making %s | %s | %s dialect | %d items' % (kind, tname, dialect, len(first)))
     for it in first + spare: enrich(it)
+    if kind == 'short' and not health:  # thin items (headline only) go to the back
+        allx = sorted(first + spare, key=lambda x: (len(x['text']) < 600, -x.get('ts', 0))); first, spare = allx[:3], allx[3:]
+    say('making %s | %s | %s dialect | %d items: %s' % (kind, tname, dialect, len(first), ' / '.join(x['title'][:50] for x in first)))
 
     def do_script(s):
         ps = []
