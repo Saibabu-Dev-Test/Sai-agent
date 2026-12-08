@@ -2,8 +2,9 @@
 08:00 Mobiles Short (Godavari) | 12:00 AI Short (Hyderabad) | 16:00 Cars/EV Short (Godavari) | 19:00 Tech-for-humans Short (Hyderabad,
 rotates a-e: human-helping tech / miracle science / fitness & nutrition / remedies vs science / health tips for girls & boys) | 21:00 long roundup.
 News: free RSS only (topics.py). FACTS ONLY from the fetched source text: any sentence with a number / price / spec / date / ancient-text name
-the source lacks is deleted. Visuals: real copyright-free video clips only (Pexels -> Pixabay -> Wikimedia Commons CC0/PD/CC BY), normal speed,
-scale-and-crop to fill, hard cuts, NO zoom / pan / Ken Burns, English product label per segment. Voice: per-sentence edge-tts te-IN, voiced per
+the source lacks is deleted. Visuals: real copyright-free video clips (Pexels -> Pixabay -> Wikimedia Commons CC0/PD/CC BY), normal speed,
+scale-and-crop to fill, plus 1-2 real still photos per story (Pexels -> Pixabay -> Commons; real people = Commons only, credited) held static 4 s,
+fitted over a blurred dark copy; hard cuts, NO zoom / pan / Ken Burns, English product label per segment. Voice: per-sentence edge-tts te-IN, voiced per
 segment; a Short is expanded until it is >= 120 s and never uploaded under 120 s.
   python tech.py short [--slot N] [--sub a-e] [--dialect hyderabad|godavari] [--no-upload] [--out file]
   python tech.py long  [--no-upload]
@@ -233,6 +234,7 @@ def seg_prompt(it, dialect, words, role='news', topic=''):
     return ('You write one part of a Telugu YouTube video (%s).\n%s\n%s\n%s%s%s\nAbout %d words.\n'
             'Reply ONLY JSON: {"label": "English name of the product / tech / topic as in the source, max 4 words", '
             '"visual": "3 different English stock-video search terms (1-3 words each, generic scenes, no brand names, no logos), comma separated", '
+            '"people": "full names of real, named people this story is about (as written in the source), comma separated, or empty", '
             '"text": "the spoken narration"}\nThis is a MIDDLE part: no greeting, no opening question hook, no like/subscribe line (the intro and the ending are separate). '
             'Use 3-5 of the dialect words above naturally in this part.' %
             (topic, _source_block(it), r, dialect_rules(dialect), FACTS, SAFE if it.get('health') else '', words))
@@ -326,7 +328,8 @@ def make_part(it, dialect, words, role, topic):
     text = ' '.join(x for x in sentences(text) if not re.search(r'సబ్‌?స్క్రైబ్|subscribe|లైక్ చేయ', x, re.I))  # only the ending asks for that
     if len(text.split()) < 12: raise heal.BadReply('part too short after the fact filter')
     vis = [v.strip() for v in re.split(r'[,;]', str(j.get('visual') or '')) if v.strip()][:3]
-    return {'kind': role, 'label': (str(j.get('label') or it.get('label') or it['title'])[:40]).strip(), 'visual': vis, 'text': text, 'src': it['text'],
+    ppl = [v.strip() for v in re.split(r'[,;]', str(j.get('people') or '')) if len(v.strip().split()) >= 2 and v.strip().lower() in it['text'].lower()][:2]
+    return {'kind': role, 'label': (str(j.get('label') or it.get('label') or it['title'])[:40]).strip(), 'visual': vis, 'people': ppl, 'text': text, 'src': it['text'],
             'source': it['source'], 'link': it['link'], 'gn_link': it.get('gn_link'), 'title': it['title'], 'health': it.get('health'), 'pregnancy': it.get('pregnancy')}
 
 def frame(parts, dialect, kind, topic_name, health=False, pregnancy=False, youth=False):
@@ -565,6 +568,155 @@ class Clips:
             got = [(c, *self.files[c['id']]) for qs in queries for c in self.cache.get(qs, []) if c['id'] in self.files][:n]
         return got
 
+# ---------------- copyright-free still photos (static, fitted over a blurred copy, NO zoom / pan) ----------------
+BAD_PHOTO = (r'\blogos?\b|wordmark|screenshot|screen shot|screencap|\bads?\b|advert|billboard|banner|poster|flyer|brochure|commercial|promo|'
+             r'watermark|copyright|\bicons?\b|clip ?art|vector|illustration|render(?:ing)?\b|mock-?up|infographic|meme|text overlay')
+AI_PHOTO = r'\bai[- ]?(?:generated|art|image)|generative|midjourney|stable ?diffusion|dall-?e|\bgenerated\b|deepfake|neural art'
+MIN_SIDE = 800
+
+def photo_ok(meta, w, h, lic=None):
+    """meta = title + tags/alt/description text. Small, logo / screenshot / ad, watermarked, AI-made or ShareAlike/NC/ND -> rejected."""
+    if min(w or 0, h or 0) < MIN_SIDE: return False, 'small %sx%s' % (w, h)
+    if re.search(BAD_PHOTO, meta or '', re.I): return False, 'logo/screenshot/ad/watermark'
+    if re.search(AI_PHOTO, meta or '', re.I): return False, 'AI image'
+    if lic is not None and (not re.search(OK_LIC, lic, re.I) or re.search(r'\bSA\b|ShareAlike|\bNC\b|\bND\b', lic)): return False, 'licence %s' % lic
+    return True, ''
+
+def commons_photos(j, people=None):
+    """Commons imageinfo search JSON -> usable photos (CC0 / PD / CC BY only, no ShareAlike, credited).
+    people: names that must appear in the file title (a real person's photo must really be that person)."""
+    out = []
+    for p in sorted((j.get('query') or {}).get('pages', {}).values(), key=lambda x: x.get('index', 99)):
+        ii = (p.get('imageinfo') or [{}])[0]; md = ii.get('extmetadata') or {}
+        if ii.get('mime') not in ('image/jpeg', 'image/png', 'image/webp'): continue  # no SVG (logos / diagrams), no GIF
+        lic = strip_html((md.get('LicenseShortName') or {}).get('value', ''))
+        meta = p.get('title', '') + ' ' + ' '.join(strip_html((md.get(k) or {}).get('value', '')) for k in ('ImageDescription', 'ObjectName', 'Categories', 'Restrictions'))
+        ok, why = photo_ok(meta, ii.get('width'), ii.get('height'), lic)
+        if not ok or re.search(r'trademark', meta, re.I): continue
+        if people and not any(all(t.lower() in p['title'].lower() for t in n.split()[-1:]) for n in people): continue
+        src = ii.get('thumburl') or ii.get('url')
+        if not src: continue
+        artist = strip_html((md.get('Artist') or {}).get('value', ''))[:60] or 'unknown author'
+        out.append({'id': 'commons:' + p['title'], 'url': src, 'w': ii.get('width'), 'h': ii.get('height'),
+                    'credit': '"%s" by %s, %s, via Wikimedia Commons (%s)' % (re.sub(r'^File:|\.\w+$', '', p['title']), artist, lic, ii.get('descriptionurl', ''))})
+    return out
+
+class Photos:
+    """Pexels photos -> Pixabay images -> Wikimedia Commons. Real people: Commons only. Works with no keys (Commons only)."""
+    def __init__(self, w, h):
+        self.w, self.h = w, h; self.used = set(); self.credits = []; self.cache = {}; self.files = {}
+        self.pexels, self.pixabay = heal.env('PEXELS_KEY', 'PEXELS_API_KEY'), heal.env('PIXABAY_KEY', 'PIXABAY_API_KEY')
+
+    def _pexels(self, q):
+        if not self.pexels or 'pexels' in heal.DEAD: return []
+        try:
+            j = json.loads(heal.http('https://api.pexels.com/v1/search?per_page=15&orientation=%s&query=%s' % ('portrait' if self.h > self.w else 'landscape', urllib.parse.quote(q)),
+                                     headers={'Authorization': self.pexels}, timeout=30))
+        except Exception as e:
+            say('pexels photo fail', heal.short_err(e))
+            if heal.is_dead(e): heal.DEAD['pexels'] = 'dead'
+            return []
+        out = []
+        for v in j.get('photos', []):
+            if not photo_ok(v.get('alt', '') + ' ' + v.get('url', ''), v.get('width'), v.get('height'))[0]: continue
+            src = (v.get('src') or {}).get('large2x') or (v.get('src') or {}).get('original')
+            if src: out.append({'id': 'pexels-photo:%s' % v['id'], 'url': src, 'w': v.get('width'), 'h': v.get('height'),
+                                'credit': 'Photo by %s on Pexels (%s)' % (v.get('photographer', 'Pexels'), v.get('url', ''))})
+        return out
+
+    def _pixabay(self, q):
+        if not self.pixabay or 'pixabay' in heal.DEAD: return []
+        try: j = json.loads(heal.http('https://pixabay.com/api/?key=%s&image_type=photo&safesearch=true&per_page=20&orientation=%s&q=%s' % (
+                self.pixabay, 'vertical' if self.h > self.w else 'horizontal', urllib.parse.quote(q[:90])), timeout=30))
+        except Exception as e:
+            say('pixabay photo fail', heal.short_err(e))
+            if heal.is_dead(e): heal.DEAD['pixabay'] = 'dead'
+            return []
+        out = []
+        for v in j.get('hits', []):
+            if v.get('type', 'photo') != 'photo' or not photo_ok(v.get('tags', '') + ' ' + v.get('pageURL', ''), v.get('imageWidth'), v.get('imageHeight'))[0]: continue
+            if v.get('largeImageURL'): out.append({'id': 'pixabay-photo:%s' % v['id'], 'url': v['largeImageURL'], 'w': v.get('imageWidth'), 'h': v.get('imageHeight'),
+                                                   'credit': 'Photo by %s on Pixabay (%s)' % (v.get('user', 'Pixabay'), v.get('pageURL', ''))})
+        return out
+
+    def _commons(self, q, people=None):
+        if 'commons' in heal.DEAD: return []
+        u = ('https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=30&prop=imageinfo'
+             '&iiprop=url|size|mime|extmetadata&iiurlwidth=%d&gsrsearch=%s' % (1600 if self.w > self.h else 1200, urllib.parse.quote(q + ' filetype:bitmap')))
+        try: j = json.loads(heal.retry(lambda: heal.http(u, timeout=40), 3, base=8, what='commons photo search'))
+        except Exception as e: say('commons photo fail', heal.short_err(e)); return []
+        return commons_photos(j, people)
+
+    def search(self, q, person=False):
+        k = (q, person)
+        if k in self.cache: return self.cache[k]
+        r = self._commons(q, [q]) if person else []  # a real person: Wikimedia Commons only, never stock / AI
+        if not person:
+            for fn in (self._pexels, self._pixabay, self._commons):
+                r += fn(q)
+                if len(r) >= 4: break
+        self.cache[k] = r; return r
+
+    def download(self, c):
+        if c['id'] in self.files: return self.files[c['id']]
+        f = '/tmp/photo_%d.jpg' % len(self.files)
+        try:
+            b = heal.retry(lambda: heal.http(c['url'], timeout=90, raw=True), 2, base=6, what='photo download')
+            if len(b) < 30000 or len(b) > 40e6: return None
+            from PIL import Image
+            import io
+            im = Image.open(io.BytesIO(b)); im = im.convert('RGB')
+            if min(im.size) < MIN_SIDE: say('photo too small after download', c['id'][:60], im.size); return None
+            im.save(f, quality=95); self.files[c['id']] = f; return f
+        except Exception as e: say('photo download fail', heal.short_err(e)[:100]); return None
+
+    def pick(self, part, n):
+        """up to n downloaded, unused photos for this story (people first via Commons, then the scene terms)."""
+        qs = [(x, True) for x in part.get('people') or [] if x] + [(x, False) for x in part.get('visual') or [] if x]
+        if part.get('label') and not part.get('people'): qs.append((part['label'], False))
+        got = []
+        for q, person in qs:
+            for c in self.search(q, person):
+                if len(got) >= n: return got
+                if c['id'] in self.used or c['id'] in [g[0]['id'] for g in got]: continue
+                f = self.download(c)
+                if f: got.append((c, f))
+        return got
+
+def still(img, frames, label, w, h, out, fps=30):
+    """One photo, held STATIC: fitted inside the frame (never blown up more than heal.MAX_UP) over a blurred + darkened copy of itself.
+    Fixed geometry for every frame: no scale animation, no moving crop, no zoom filter."""
+    from PIL import Image
+    iw, ih = Image.open(img).size
+    s = min(w / iw, h / ih, heal.MAX_UP); fw, fh = max(2, int(iw * s) // 2 * 2), max(2, int(ih * s) // 2 * 2)
+    fc = ('[0:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,gblur=sigma=30,eq=brightness=-0.18:saturation=0.8[bg];'
+          '[0:v]scale=%d:%d:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v];[v][1:v]overlay=0:0,fps=%d,format=yuv420p[o]' % (w, h, w, h, fw, fh, fps))
+    subprocess.run(['ffmpeg', '-y', '-loop', '1', '-framerate', str(fps), '-i', img, '-loop', '1', '-i', label, '-filter_complex', fc, '-map', '[o]',
+                    '-frames:v', str(frames), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-r', str(fps), out],
+                   check=True, capture_output=True, timeout=300)
+    return out
+
+def frame_motion(path, a=0.2, b=None):
+    """Mean absolute pixel difference between an early and a late frame (0 = identical; a zoom / pan gives a large value)."""
+    from PIL import Image, ImageChops, ImageStat
+    b = b if b is not None else max(a, heal._dur(path) - 0.2); fs = []
+    for t, f in ((a, '/tmp/fm_a.png'), (b, '/tmp/fm_b.png')):
+        subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', '%.2f' % t, '-i', path, '-frames:v', '1', f], check=True, capture_output=True); fs.append(Image.open(f).convert('L'))
+    return ImageStat.Stat(ImageChops.difference(*fs)).mean[0]
+
+def slots(nf, fps, piece_len, n_photos, photo_s=4.0):
+    """Frame plan for one part: clips of ~piece_len s with n_photos photo slots (3-5 s each) placed between clips; hard cuts."""
+    pf = int(round(photo_s * fps))
+    while n_photos and nf - n_photos * pf < int(2.5 * fps) * (n_photos + 1): n_photos -= 1  # each photo needs real clips around it
+    rem = nf - n_photos * pf; m = max(n_photos + 1, int(round(rem / (piece_len * fps))))
+    cl = [rem * (j + 1) // m - rem * j // m for j in range(m)]
+    at = {round((k + 1) * m / (n_photos + 1)) - 1 for k in range(n_photos)}  # photo after these clip indexes
+    plan = []
+    for j, c in enumerate(cl):
+        plan.append(('clip', c))
+        if j in at: plan.append(('photo', pf))
+    return plan
+
 def label_png(text, sub, w, h, f):
     from PIL import Image, ImageDraw, ImageFont
     im = Image.new('RGBA', (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
@@ -593,25 +745,42 @@ def piece(src, off, frames, label, w, h, out, fps=30):
                     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-r', str(fps), out], check=True, capture_output=True, timeout=600)
     return out
 
-def build_visuals(parts, clips, fallback_q, total, w, h, fps=30, piece_len=4.5, prefix='/tmp/tp'):
-    """Every part gets clips for its whole time; cumulative frame boundaries -> no drift against the voice."""
-    lst, k = [], 0; F = int(round(total * fps))
+def build_visuals(parts, clips, fallback_q, total, w, h, fps=30, piece_len=4.5, prefix='/tmp/tp', photos=None):
+    """Every part gets clips for its whole time; each story part also gets 1-2 static real photos (3-5 s each) between its clips.
+    Cumulative frame boundaries -> no drift against the voice. Hard cuts only."""
+    lst, k = [], 0; F = int(round(total * fps)); np_ = 0
     for i, p in enumerate(parts):
         a = int(round(p['start'] * fps)); b = F if i == len(parts) - 1 else int(round((p['start'] + p['dur'] + GAP) * fps))
-        nf = b - a; n = max(1, int(round(nf / (piece_len * fps))))
+        nf = b - a
         q = [x for x in p.get('visual') or [] if x] + ([p['label']] if p.get('label') and not re.search(r'like|subscribe', p['label'], re.I) else []) + list(fallback_q)
+        pics = []
+        if photos is not None and p.get('link') and nf >= 12 * fps:
+            try: pics = photos.pick(p, 1 if nf < 24 * fps else 2)
+            except Exception as e: say('photos skipped for part', i, str(e)[:120])
+        plan = slots(nf, fps, piece_len, len(pics))
+        pics = pics[:sum(1 for t, _ in plan if t == 'photo')]
+        n = sum(1 for t, _ in plan if t == 'clip')
         got = clips.pick(q, n + 2)
         if not got: raise RuntimeError('no copyright-free clips found for part %d (%s)' % (i, ', '.join(q[:4])))
         lab = label_png(p.get('label', ''), ('Source: ' + p['source']) if p.get('source') else '', w, h, '%s_lab%d.png' % (prefix, i))
-        cuts = [a + (nf * j) // n for j in range(n + 1)]; ci = 0
-        for j in range(n):
-            fr = cuts[j + 1] - cuts[j]; L = fr / fps; done = False
+        ci = pi = 0; carry = 0
+        for j, (typ, fr) in enumerate(plan):
+            out = '%s_%d_%d.mp4' % (prefix, i, j)
+            if typ == 'photo':
+                c, f = pics[pi]; pi += 1
+                try:
+                    still(f, fr, lab, w, h, out, fps)
+                    if yavg(out) < 22: raise RuntimeError('dark photo')
+                    lst.append(out); photos.used.add(c['id']); np_ += 1
+                    if c['credit'] not in photos.credits: photos.credits.append(c['credit'])
+                    continue
+                except Exception as e: say('photo piece fail -> clip instead', c['id'][:60], str(getattr(e, 'stderr', b'')[-160:] or e)[:160])
+            L = fr / fps; done = False
             for _ in range(len(got)):
                 c, f, d = got[ci % len(got)]; ci += 1
                 lo_off = 3.0 if d > L + 6 else 0.3  # skip the first seconds (title cards / intros of Commons clips)
                 off = random.uniform(lo_off, max(lo_off, d - L - 1.0)) if d > L + 1.3 else 0.0
                 if d < L: off = 0.0
-                out = '%s_%d_%d.mp4' % (prefix, i, j)
                 try:
                     piece(f, off, fr, lab, w, h, out, fps)
                     if yavg(out) < 22: say('dark piece skipped', c['id'][:60]); continue
@@ -622,6 +791,7 @@ def build_visuals(parts, clips, fallback_q, total, w, h, fps=30, piece_len=4.5, 
                 except Exception as e: say('piece fail', c['id'][:60], str(getattr(e, 'stderr', b'')[-200:] or e)[:200])
             if not done: raise RuntimeError('could not cut a usable clip for part %d' % i)
             k += 1
+    say('visuals: %d clip pieces + %d photos' % (k, np_))
     lf = prefix + '_list.txt'
     open(lf, 'w').write(''.join("file '%s'\n" % x for x in lst))
     vo = prefix + '_video.mp4'
@@ -651,7 +821,7 @@ def check_video(path, w, h, lo, hi):
     return path
 
 # ---------------- describe + upload ----------------
-def description(j, parts, clips, kind, health, chapters=None):
+def description(j, parts, clips, kind, health, chapters=None, photos=None):
     src = []
     for p in parts:
         if p.get('link') and p['link'] not in [x[1] for x in src]: src.append((p['source'], p['link'], p.get('title', '')))
@@ -659,8 +829,10 @@ def description(j, parts, clips, kind, health, chapters=None):
     if chapters: lines += ['Chapters:'] + chapters + ['']
     lines += ['Sources (all facts in this video come only from these):'] + ['- %s: %s' % (s, l) for s, l, _ in src]
     if health: lines += ['', 'Disclaimer: ' + DISCLAIMER_EN]
-    lines += ['', 'Voice: AI text-to-speech (Microsoft edge-tts, Telugu). Video clips are free stock / Wikimedia Commons footage, not from the companies or people in the news.']
+    lines += ['', 'Voice: AI text-to-speech (Microsoft edge-tts, Telugu). Video clips and photos are free stock (Pexels / Pixabay) or Wikimedia Commons, '
+              'not from the companies in the news. Photos of real people are real Wikimedia Commons photos (credited below), never AI-made.']
     if clips.credits: lines += ['', 'Video clip credits:'] + ['- ' + c for c in clips.credits[:25]]
+    if photos is not None and photos.credits: lines += ['', 'Photo credits:'] + ['- ' + c for c in photos.credits[:25]]
     return '\n'.join(lines)
 
 def titles(j, dialect, kind):
@@ -744,12 +916,12 @@ def make(kind='short', slot=None, dialect=None, upload=True, out=None):
     j['_title'] = titles(j, dialect, kind)['te']; j['_dialect'] = DIALECTS[dialect]['name']
     write_script(parts, j)
     say('voice %.1fs, %d parts' % (total, len(parts)))
-    clips = Clips(W, H)
+    clips = Clips(W, H); photos = Photos(W, H)
     vid_path = '/tmp/short.mp4' if kind == 'short' else '/tmp/long.mp4'
 
     def do_render(s):
         if s == 'fast-encode': heal.PRESET = 'veryfast'
-        vo, n = build_visuals(parts, clips, fallback_q, total, W, H, 30, 4.5 if kind == 'short' else 6.0, '/tmp/tp' if kind == 'short' else '/tmp/tl')
+        vo, n = build_visuals(parts, clips, fallback_q, total, W, H, 30, 4.5 if kind == 'short' else 6.0, '/tmp/tp' if kind == 'short' else '/tmp/tl', photos)
         hk = None
         if kind == 'short' and s != 'no-hook':
             try:
@@ -757,7 +929,7 @@ def make(kind='short', slot=None, dialect=None, upload=True, out=None):
                 hk = make_hook_png(str(j.get('hook_words') or tname), '', 'te')
             except Exception as e: say('hook text skipped', str(e)[:80])
         final_mux(vo, out_voice, vid_path, total, W, H, 30, hk)
-        say('rendered %.1fs from %d clip pieces' % (heal._dur(vid_path), n))
+        say('rendered %.1fs from %d pieces (clips + photos) | credits: %d clips, %d photos' % (heal._dur(vid_path), n, len(clips.credits), len(photos.credits)))
         return check_video(vid_path, W, H, SHORT_MIN if kind == 'short' else LONG_MIN, (SHORT_MAX + 4) if kind == 'short' else 0)
     path = brain.run('render', do_render, ['default', 'fast-encode', 'no-hook'])
     path = heal.add_music(path, 'light', day + (slot or 0))  # CC0 bed ~25 dB under the voice
@@ -769,9 +941,9 @@ def make(kind='short', slot=None, dialect=None, upload=True, out=None):
             t = int(p['start']); chapters.append('%d:%02d %s' % (t // 60, t % 60, 'Intro' if p['kind'] == 'hook' else p['label']))
     narration = '\n\n'.join(p['text'] for p in parts)
     tt = titles(j, dialect, kind)
-    meta = {'tech': True, 'titles': tt, 'narration': narration, 'description': description(j, parts, clips, kind, health, chapters),
+    meta = {'tech': True, 'titles': tt, 'narration': narration, 'description': description(j, parts, clips, kind, health, chapters, photos),
             'tags': (j.get('tags') or []) + (cfg or {}).get('tags', []) + ['telugu tech', 'technology', DIALECTS[dialect]['name'] + ' slang'],
-            'hashtags': (j.get('hashtags') or []) + ['TeluguTech'], 'credits': clips.credits, 'music': heal.MUSIC.get('credit', ''),
+            'hashtags': (j.get('hashtags') or []) + ['TeluguTech'], 'credits': clips.credits + photos.credits, 'music': heal.MUSIC.get('credit', ''),
             'sources': list(dict.fromkeys(p['source'] for p in parts if p.get('source'))), 'topic': tname}
     save_used(parts)
     say('title:', tt['te'])
@@ -813,6 +985,30 @@ def selftest():
     lab = label_png('Pixel 11', 'Source: The Verge', 360, 640, '/tmp/st_lab.png')
     p = piece(src, 0.5, 60, lab, 360, 640, '/tmp/st_piece.mp4'); pr = heal.probe(p)['video']
     assert (pr['width'], pr['height']) == (360, 640) and abs(heal._dur(p) - 2.0) < 0.1, pr
+    # photo path (no keys -> Commons only): filters, Commons parsing, static still (every frame identical), frame plan
+    assert not photo_ok('city street', 640, 900)[0] and not photo_ok('Apple logo', 2000, 1500)[0] and not photo_ok('phone ad screenshot', 2000, 1500)[0]
+    assert not photo_ok('photo with watermark', 2000, 1500)[0] and not photo_ok('ai generated robot', 2000, 1500)[0]
+    assert not photo_ok('robot arm', 2000, 1500, 'CC BY-SA 4.0')[0] and photo_ok('robot arm', 2000, 1500, 'CC BY 4.0')[0] and photo_ok('robot arm', 2000, 1500, 'Public domain')[0]
+    ph = Photos(360, 640); ph.pexels = ph.pixabay = None
+    assert ph._pexels('robot') == [] and ph._pixabay('robot') == []
+    md = lambda lic: {'LicenseShortName': {'value': lic}, 'Artist': {'value': '<a>Jane Doe</a>'}}
+    cj = {'query': {'pages': {
+        '1': {'index': 1, 'title': 'File:Sundar Pichai 2023.jpg', 'imageinfo': [{'mime': 'image/jpeg', 'width': 2000, 'height': 3000, 'thumburl': 'https://u/1.jpg', 'descriptionurl': 'https://c/1', 'extmetadata': md('CC BY 4.0')}]},
+        '2': {'index': 2, 'title': 'File:Google logo.svg', 'imageinfo': [{'mime': 'image/svg+xml', 'width': 2000, 'height': 2000, 'url': 'https://u/2.svg', 'extmetadata': md('Public domain')}]},
+        '3': {'index': 3, 'title': 'File:Pichai talk.jpg', 'imageinfo': [{'mime': 'image/jpeg', 'width': 2000, 'height': 1500, 'thumburl': 'https://u/3.jpg', 'extmetadata': md('CC BY-SA 4.0')}]},
+        '4': {'index': 4, 'title': 'File:Pichai small.jpg', 'imageinfo': [{'mime': 'image/jpeg', 'width': 600, 'height': 400, 'thumburl': 'https://u/4.jpg', 'extmetadata': md('CC0')}]},
+        '5': {'index': 5, 'title': 'File:Data centre.jpg', 'imageinfo': [{'mime': 'image/jpeg', 'width': 3000, 'height': 2000, 'thumburl': 'https://u/5.jpg', 'extmetadata': md('CC0')}]}}}}
+    cp = commons_photos(cj); assert [x['id'] for x in cp] == ['commons:File:Sundar Pichai 2023.jpg', 'commons:File:Data centre.jpg'], cp
+    assert 'Jane Doe' in cp[0]['credit'] and 'CC BY 4.0' in cp[0]['credit'] and 'Wikimedia Commons' in cp[0]['credit']
+    assert [x['id'] for x in commons_photos(cj, ['Sundar Pichai'])] == ['commons:File:Sundar Pichai 2023.jpg']
+    from PIL import Image, ImageDraw
+    im = Image.new('RGB', (1200, 800), (40, 90, 160)); ImageDraw.Draw(im).rectangle((300, 200, 900, 600), fill=(240, 200, 60)); im.save('/tmp/st_photo.jpg')
+    sp = still('/tmp/st_photo.jpg', 60, lab, 360, 640, '/tmp/st_still.mp4'); pr = heal.probe(sp)['video']
+    assert (pr['width'], pr['height']) == (360, 640) and abs(heal._dur(sp) - 2.0) < 0.1, pr
+    assert frame_motion(sp) < 1.5, 'photo must be static (no zoom / pan)'
+    pl = slots(int(20 * 30), 30, 4.5, 2); assert sum(f for _, f in pl) == 600 and [t for t, _ in pl].count('photo') == 2 and pl[0][0] == 'clip' and pl[-1][0] == 'clip'
+    assert all(90 <= f <= 150 for t, f in pl if t == 'photo'), pl
+    assert [t for t, _ in slots(200, 30, 4.5, 2)].count('photo') <= 1
     code = open(__file__).read(); assert ('zoom' + 'pan') not in code and ('Ken' + 'Burns(') not in code
     print('tech selftest ok'); return True
 
