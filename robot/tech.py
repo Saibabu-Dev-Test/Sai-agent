@@ -3,8 +3,8 @@
 rotates a-e: human-helping tech / miracle science / fitness & nutrition / remedies vs science / health tips for girls & boys) | 21:00 long roundup.
 News: free RSS only (topics.py). FACTS ONLY from the fetched source text: any sentence with a number / price / spec / date / ancient-text name
 the source lacks is deleted. Visuals: real copyright-free video clips (Pexels -> Pixabay -> Wikimedia Commons CC0/PD/CC BY), normal speed,
-scale-and-crop to fill, plus 1-2 real still photos per story (Pexels -> Pixabay -> Commons; real people = Commons only, credited) held static 4 s,
-fitted over a blurred dark copy; hard cuts, NO zoom / pan / Ken Burns, English product label per segment. Voice: per-sentence edge-tts te-IN, voiced per
+the WHOLE clip fitted inside the frame (never cropped, upscaled at most 1.5x) on plain black bars, plus 1-2 real still photos per story (Pexels -> Pixabay -> Commons; real people = Commons only, credited) held static 4 s,
+fitted whole inside the frame on plain black bars (no crop, no blur); hard cuts, NO zoom / pan / Ken Burns, English product label per segment. Voice: per-sentence edge-tts te-IN, voiced per
 segment; a Short is expanded until it is >= 120 s and never uploaded under 120 s.
   python tech.py short [--slot N] [--sub a-e] [--dialect hyderabad|godavari] [--no-upload] [--out file]
   python tech.py long  [--no-upload]
@@ -475,6 +475,31 @@ def fit_short(parts, spare, dialect, voice, topic, lo=SHORT_MIN, hi=SHORT_MAX):
 BAD_CLIP = r'talk\b|speech|speaking|vlog|tedx|testimon|explains|podcast|advert|commercial|trailer|teaser|promo|launch|keynote|unboxing|\blogo\b|youtube|music video|intro\b|announcement|presentation|webinar|lecture|interview|news report|press conference|animation'
 OK_LIC = r'^(?:CC0|Public domain|PD\b|PD-|CC BY \d|CC-BY-\d|CC BY$|Attribution)'
 
+MAX_UP_TECH = 1.5   # a clip / photo is never blown up more than 1.5x (a smaller sharp picture beats a big blurry one)
+MIN_CLIP_SIDE = 640  # clips under 640 px on the short side are dropped
+HI_CLIP_SIDE = 1280  # preferred: >= 1280 px on the long side
+
+def res_rank(w, h):
+    """Sort key for renditions of ONE clip: the sharpest up to 1080 p on the short side first (bigger than that only costs download time)."""
+    m = min(w or 0, h or 0); return (-min(m, 1080), m)
+
+def res_tier(w, h):
+    """Sort key across clips: >=1280 px long side & >=720 short side, then >=1280 long side, then the rest (unknown size last)."""
+    lo, hi = min(w or 0, h or 0), max(w or 0, h or 0)
+    return 0 if hi >= HI_CLIP_SIDE and lo >= 720 else 1 if hi >= HI_CLIP_SIDE else 2 if lo >= MIN_CLIP_SIDE else 3
+
+def fit_size(iw, ih, w, h, max_up=MAX_UP_TECH):
+    """Size of the WHOLE source fitted inside w x h (aspect kept, nothing cut off), upscaled at most max_up. Even numbers."""
+    s = min(w / iw, h / ih, max_up)
+    return max(2, min(w, int(iw * s)) // 2 * 2), max(2, min(h, int(ih * s)) // 2 * 2)
+
+def fit_filter(iw, ih, w, h, fps=None):
+    """filter_complex head: [0:v] -> [v] = the WHOLE source fitted inside w x h (force_original_aspect_ratio=decrease, NO crop),
+    centred, the empty space plain solid black (pad = letterbox / pillarbox). No blurred background."""
+    fw, fh = fit_size(iw, ih, w, h)
+    return ('[0:v]%sscale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[v]'
+            % ('fps=%d,' % fps if fps else '', fw, fh, w, h)), (fw, fh)
+
 class Clips:
     def __init__(self, w, h):
         self.w, self.h = w, h; self.used = set(); self.credits = []; self.cache = {}; self.files = {}
@@ -493,9 +518,9 @@ class Clips:
             return []
         out = []
         for v in j.get('videos', []):
-            fs = sorted([f for f in v.get('video_files', []) if f.get('file_type') == 'video/mp4' and min(f.get('width') or 0, f.get('height') or 0) >= 720],
-                        key=lambda f: abs(min(f['width'], f['height']) - 1080))
-            if fs: out.append({'id': 'pexels:%s' % v['id'], 'url': fs[0]['link'], 'dur': v.get('duration') or 10,
+            fs = sorted([f for f in v.get('video_files', []) if f.get('file_type') == 'video/mp4' and min(f.get('width') or 0, f.get('height') or 0) >= MIN_CLIP_SIDE],
+                        key=lambda f: res_rank(f['width'], f['height']))
+            if fs: out.append({'id': 'pexels:%s' % v['id'], 'url': fs[0]['link'], 'dur': v.get('duration') or 10, 'w': fs[0]['width'], 'h': fs[0]['height'],
                                'credit': 'Video by %s on Pexels (%s)' % ((v.get('user') or {}).get('name', 'Pexels'), v.get('url', ''))})
         return out
 
@@ -508,9 +533,12 @@ class Clips:
             return []
         out = []
         for v in j.get('hits', []):
-            vs = v.get('videos') or {}; f = vs.get('large') if (vs.get('large') or {}).get('url') else vs.get('medium')
-            if f and f.get('url') and min(f.get('width') or 0, f.get('height') or 0) >= 720:
-                out.append({'id': 'pixabay:%s' % v['id'], 'url': f['url'], 'dur': v.get('duration') or 10, 'credit': 'Video by %s on Pixabay (%s)' % (v.get('user', 'Pixabay'), v.get('pageURL', ''))})
+            vs = v.get('videos') or {}  # large / medium only (>= 1280 px on the long side), best resolution first
+            fs = sorted([f for k, f in vs.items() if k in ('large', 'medium') and (f or {}).get('url') and max(f.get('width') or 0, f.get('height') or 0) >= HI_CLIP_SIDE
+                         and min(f.get('width') or 0, f.get('height') or 0) >= MIN_CLIP_SIDE], key=lambda f: res_rank(f['width'], f['height']))
+            if fs:
+                f = fs[0]
+                out.append({'id': 'pixabay:%s' % v['id'], 'url': f['url'], 'dur': v.get('duration') or 10, 'w': f['width'], 'h': f['height'], 'credit': 'Video by %s on Pixabay (%s)' % (v.get('user', 'Pixabay'), v.get('pageURL', ''))})
         return out
 
     def _commons(self, q):
@@ -525,12 +553,13 @@ class Clips:
             lic = strip_html((md.get('LicenseShortName') or {}).get('value', ''))
             meta = ' '.join(strip_html((md.get(k) or {}).get('value', '')) for k in ('Artist', 'Credit', 'ImageDescription', 'ObjectName'))
             if not re.search(OK_LIC, lic, re.I) or re.search(r'\bSA\b|ShareAlike|NC|ND', lic) or re.search(BAD_CLIP, p['title'] + ' ' + meta, re.I): continue
-            ders = [d for d in ii.get('derivatives', []) if 'webm' in d.get('type', '') and (d.get('height') or 0) >= 360]
-            ders.sort(key=lambda d: (abs((d.get('height') or 0) - 1080)))
-            src = ders[0]['src'] if ders else (ii.get('url') if (ii.get('size') or 1e12) < 60e6 else None)
-            if not src: continue
+            ders = [d for d in ii.get('derivatives', []) if 'webm' in d.get('type', '') and min(d.get('width') or 0, d.get('height') or 0) >= MIN_CLIP_SIDE]
+            ders.sort(key=lambda d: res_rank(d.get('width') or 0, d.get('height') or 0))
+            if ders: src, cw, ch = ders[0]['src'], ders[0].get('width'), ders[0].get('height')
+            elif min(ii.get('width') or 0, ii.get('height') or 0) >= MIN_CLIP_SIDE and (ii.get('size') or 1e12) < 60e6: src, cw, ch = ii.get('url'), ii.get('width'), ii.get('height')
+            else: continue  # under 640 px on the short side -> dropped (it would look soft)
             artist = strip_html((md.get('Artist') or {}).get('value', ''))[:60] or 'unknown author'
-            out.append({'id': 'commons:' + p['title'], 'url': src, 'dur': float(md.get('Duration', {}).get('value', 0) or 0) or 10,
+            out.append({'id': 'commons:' + p['title'], 'url': src, 'dur': float(md.get('Duration', {}).get('value', 0) or 0) or 10, 'w': cw, 'h': ch,
                         'credit': '"%s" by %s, %s, via Wikimedia Commons (%s)' % (re.sub(r'^File:|\.\w+$', '', p['title']), artist, lic, ii.get('descriptionurl', ''))})
         return out
 
@@ -540,6 +569,7 @@ class Clips:
         for fn in (self._pexels, self._pixabay, self._commons):
             r += fn(q)
             if len(r) >= 6: break
+        r.sort(key=lambda c: res_tier(c.get('w'), c.get('h')))  # sharpest first (stable: keeps relevance order inside a tier)
         self.cache[q] = r; return r
 
     def download(self, c):
@@ -551,6 +581,8 @@ class Clips:
             open(f, 'wb').write(b)
             d = heal._dur(f)
             if d < 2.5: return None
+            v = heal.probe(f)['video'] or {}
+            if min(v.get('width') or 0, v.get('height') or 0) < MIN_CLIP_SIDE: say('clip too small, dropped', c['id'][:60], v.get('width'), v.get('height')); return None
             self.files[c['id']] = (f, d); return self.files[c['id']]
         except Exception as e: say('clip download fail', heal.short_err(e)[:100]); return None
 
@@ -568,7 +600,7 @@ class Clips:
             got = [(c, *self.files[c['id']]) for qs in queries for c in self.cache.get(qs, []) if c['id'] in self.files][:n]
         return got
 
-# ---------------- copyright-free still photos (static, fitted over a blurred copy, NO zoom / pan) ----------------
+# ---------------- copyright-free still photos (static, whole photo fitted on plain black bars, NO crop / zoom / pan) ----------------
 BAD_PHOTO = (r'\blogos?\b|wordmark|screenshot|screen shot|screencap|\bads?\b|advert|billboard|banner|poster|flyer|brochure|commercial|promo|'
              r'watermark|copyright|\bicons?\b|clip ?art|vector|illustration|render(?:ing)?\b|mock-?up|infographic|meme|text overlay')
 AI_PHOTO = r'\bai[- ]?(?:generated|art|image)|generative|midjourney|stable ?diffusion|dall-?e|\bgenerated\b|deepfake|neural art'
@@ -684,13 +716,11 @@ class Photos:
         return got
 
 def still(img, frames, label, w, h, out, fps=30):
-    """One photo, held STATIC: fitted inside the frame (never blown up more than heal.MAX_UP) over a blurred + darkened copy of itself.
+    """One photo, held STATIC: the whole photo fitted inside the frame (never cropped, never blown up more than 1.5x) on plain black bars (pad).
     Fixed geometry for every frame: no scale animation, no moving crop, no zoom filter."""
     from PIL import Image
     iw, ih = Image.open(img).size
-    s = min(w / iw, h / ih, heal.MAX_UP); fw, fh = max(2, int(iw * s) // 2 * 2), max(2, int(ih * s) // 2 * 2)
-    fc = ('[0:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,gblur=sigma=30,eq=brightness=-0.18:saturation=0.8[bg];'
-          '[0:v]scale=%d:%d:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v];[v][1:v]overlay=0:0,fps=%d,format=yuv420p[o]' % (w, h, w, h, fw, fh, fps))
+    fc, FIT[out] = fit_filter(iw, ih, w, h); fc += ';[v][1:v]overlay=0:0,fps=%d,format=yuv420p[o]' % fps
     subprocess.run(['ffmpeg', '-y', '-loop', '1', '-framerate', str(fps), '-i', img, '-loop', '1', '-i', label, '-filter_complex', fc, '-map', '[o]',
                     '-frames:v', str(frames), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-r', str(fps), out],
                    check=True, capture_output=True, timeout=300)
@@ -732,15 +762,24 @@ def label_png(text, sub, w, h, f):
     if sub: d.text((x + 30, y + int(big.size * 1.35)), sub, font=small, fill=(255, 210, 90, 255))
     im.save(f); return f
 
+FIT = {}  # rendered piece -> (w, h) of the picture inside the black bars
+
 def yavg(f):
-    r = subprocess.run(['ffmpeg', '-v', 'error', '-i', f, '-vf', 'fps=2,scale=96:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-an', '-f', 'null', '-'],
+    """Mean brightness of the PICTURE only (the black bars are left out, so a letterboxed clip is not called dark)."""
+    fw, fh = FIT.get(f) or (0, 0)
+    cr = 'crop=%d:%d,' % (fw, fh) if fw and fh else ''
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-i', f, '-vf', 'fps=2,' + cr + 'scale=96:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-an', '-f', 'null', '-'],
                        capture_output=True, text=True, timeout=120)
     ys = [float(x) for x in re.findall(r'YAVG=([\d.]+)', r.stdout)]
     return sum(ys) / len(ys) if ys else 0
 
 def piece(src, off, frames, label, w, h, out, fps=30):
-    """One clip piece: normal speed, scaled to FILL the frame and centre-cropped (fixed, no zoom/pan), label on top, exact frame count."""
-    fc = ('[0:v]fps=%d,scale=%d:%d:force_original_aspect_ratio=increase:flags=lanczos,crop=%d:%d,setsar=1[v];[v][1:v]overlay=0:0,format=yuv420p[o]' % (fps, w, h, w, h))
+    """One clip piece: normal speed, the WHOLE clip frame fitted inside (never cropped, upscaled at most 1.5x) on plain black bars,
+    fixed geometry (no zoom / pan), label on top, exact frame count."""
+    v = heal.probe(src)['video'] or {}
+    iw, ih = int(v.get('width') or w), int(v.get('height') or h)
+    if str((v.get('tags') or {}).get('rotate', '0')) in ('90', '270', '-90'): iw, ih = ih, iw
+    fc, FIT[out] = fit_filter(iw, ih, w, h, fps); fc += ';[v][1:v]overlay=0:0,format=yuv420p[o]'
     subprocess.run(['ffmpeg', '-y', '-ss', '%.2f' % off, '-i', src, '-loop', '1', '-i', label, '-filter_complex', fc, '-map', '[o]', '-frames:v', str(frames), '-an',
                     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-r', str(fps), out], check=True, capture_output=True, timeout=600)
     return out
@@ -808,9 +847,20 @@ def final_mux(video, voice, out, total, w, h, fps=30, hook=None):
                    ['-t', '%.3f' % total, '-movflags', '+faststart', out], check=True, capture_output=True, timeout=3000)
     return out
 
+def black_frames(path, samples=24):
+    """Share of sampled frames with NO bright pixel at all (letterbox bars alone never count as a black frame)."""
+    d = heal._dur(path)
+    if d <= 0: return 1.0
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-vf', 'fps=%.4f,scale=160:-2,signalstats,metadata=print:key=lavfi.signalstats.YHIGH:file=-' % (samples / d),
+                        '-an', '-f', 'null', '-'], capture_output=True, text=True, timeout=600)
+    ys = [float(x) for x in re.findall(r'YHIGH=([\d.]+)', r.stdout)]
+    return sum(1 for y in ys if y < 40) / len(ys) if ys else 1.0
+
 def check_video(path, w, h, lo, hi):
     ok, why = heal.video_ok(path, lo, hi, (w, h))
     if not ok and why.startswith('pix_fmt'): heal.to_420(path); ok, why = heal.video_ok(path, lo, hi, (w, h))
+    if not ok and 'frames are black' in why:  # whole-frame average counts the black bars; judge the picture instead
+        br = black_frames(path); ok, why = (br <= 0.4), ('ok (letterboxed, %d%% black frames)' % int(br * 100) if br <= 0.4 else '%d%% of frames are black' % int(br * 100))
     r = subprocess.run(['ffmpeg', '-v', 'info', '-i', path, '-vf', 'blackdetect=d=1.0:pix_th=0.10', '-an', '-f', 'null', '-'], capture_output=True, text=True, timeout=900)
     blacks = re.findall(r'black_start:([\d.]+) black_end:([\d.]+) black_duration:([\d.]+)', r.stderr)
     if blacks: say('blackdetect:', blacks[:5])
@@ -959,6 +1009,7 @@ def make(kind='short', slot=None, dialect=None, upload=True, out=None):
 
 # ---------------- self-test (no network) ----------------
 def selftest():
+    from PIL import Image
     rss = ('<rss><channel><item><title>Pixel 11 gets 5000 mAh battery</title><link>https://ex.com/a</link><pubDate>%s</pubDate>'
            '<description>&lt;p&gt;Google Pixel 11 has a 5000 mAh battery and 12 GB RAM.&lt;/p&gt;</description></item></channel></rss>') % email.utils.formatdate(time.time() - 3600)
     it = parse_feed(rss, 'verge')[0]; assert it['source'] == 'The Verge' and '5000' in it['text'], it
@@ -985,6 +1036,26 @@ def selftest():
     lab = label_png('Pixel 11', 'Source: The Verge', 360, 640, '/tmp/st_lab.png')
     p = piece(src, 0.5, 60, lab, 360, 640, '/tmp/st_piece.mp4'); pr = heal.probe(p)['video']
     assert (pr['width'], pr['height']) == (360, 640) and abs(heal._dur(p) - 2.0) < 0.1, pr
+    # NO crop, NO blur: a 16:9 clip in a 1080x1920 Short keeps its FULL width, upscale capped at 1.5x, black bars around it
+    assert fit_size(1280, 720, 1080, 1920) == (1080, 606) and fit_size(640, 360, 1080, 1920) == (960, 540) and fit_size(3840, 2160, 1080, 1920) == (1080, 606)
+    assert fit_size(720, 1280, 1080, 1920) == (1080, 1920) and fit_size(1280, 720, 1920, 1080) == (1920, 1080) and fit_size(480, 640, 1920, 1080) == (720, 960)
+    fs, _ = fit_filter(1280, 720, 1080, 1920, 30)
+    assert 'crop' not in fs and 'blur' not in fs and 'force_original_aspect_ratio=decrease' in fs and 'pad=1080:1920' in fs and 'color=black' in fs, fs
+    src16 = '/tmp/st_clip169.mp4'  # 1280x720: white, 24 px red bars at the far left + right edges, 24 px green bars top + bottom
+    subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=1280x720:r=30:d=2', '-vf',
+                    'drawbox=x=0:y=0:w=24:h=720:color=red:t=fill,drawbox=x=1256:y=0:w=24:h=720:color=red:t=fill,'
+                    'drawbox=x=0:y=0:w=1280:h=24:color=lime:t=fill,drawbox=x=0:y=696:w=1280:h=24:color=lime:t=fill',
+                    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', src16], check=True, capture_output=True)
+    lab0 = label_png('', '', 1080, 1920, '/tmp/st_lab0.png')
+    p16 = piece(src16, 0.0, 30, lab0, 1080, 1920, '/tmp/st_piece169.mp4'); assert FIT[p16] == (1080, 606)
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', '0.5', '-i', p16, '-frames:v', '1', '/tmp/st_169.png'], check=True, capture_output=True)
+    fr = Image.open('/tmp/st_169.png').convert('RGB'); assert fr.size == (1080, 1920)
+    red = lambda px: px[0] > 180 and px[1] < 90 and px[2] < 90
+    assert red(fr.getpixel((4, 960))) and red(fr.getpixel((1075, 960))), 'left/right edge of the clip cut off (crop / zoom)'
+    rows = [y for y in range(1920) if sum(fr.getpixel((540, y))) > 150]  # the picture region at the centre column
+    assert abs((rows[-1] - rows[0] + 1) - 606) <= 4 and abs(rows[0] - 657) <= 4, (rows[0], rows[-1])  # full height, centred
+    assert max(fr.getpixel((540, 200))) < 20 and max(fr.getpixel((540, 1700))) < 20, 'bars must be plain black (no blurred copy)'
+    assert yavg(p16) > 150, 'brightness must be measured on the picture, not the black bars'
     # photo path (no keys -> Commons only): filters, Commons parsing, static still (every frame identical), frame plan
     assert not photo_ok('city street', 640, 900)[0] and not photo_ok('Apple logo', 2000, 1500)[0] and not photo_ok('phone ad screenshot', 2000, 1500)[0]
     assert not photo_ok('photo with watermark', 2000, 1500)[0] and not photo_ok('ai generated robot', 2000, 1500)[0]
@@ -1006,6 +1077,7 @@ def selftest():
     sp = still('/tmp/st_photo.jpg', 60, lab, 360, 640, '/tmp/st_still.mp4'); pr = heal.probe(sp)['video']
     assert (pr['width'], pr['height']) == (360, 640) and abs(heal._dur(sp) - 2.0) < 0.1, pr
     assert frame_motion(sp) < 1.5, 'photo must be static (no zoom / pan)'
+    fr = Image.open('/tmp/fm_a.png').convert('RGB'); assert max(fr.getpixel((180, 40))) < 20 and max(fr.getpixel((180, 600))) < 20, 'photo bars must be plain black'
     pl = slots(int(20 * 30), 30, 4.5, 2); assert sum(f for _, f in pl) == 600 and [t for t, _ in pl].count('photo') == 2 and pl[0][0] == 'clip' and pl[-1][0] == 'clip'
     assert all(90 <= f <= 150 for t, f in pl if t == 'photo'), pl
     assert [t for t, _ in slots(200, 30, 4.5, 2)].count('photo') <= 1
