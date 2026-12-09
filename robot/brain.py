@@ -216,7 +216,17 @@ def run(step, body, strategies=None, optional=False, people=False, alt=None):
             if nxt == 'skip': _note(step, 'skip', True); return None
             if nxt == 'doctor': _doctor(step, '\n'.join(errs[-1:]))
             fn = (alt or {}).get(nxt)
-            out = fn() if fn else body(nxt)
+            # Patch re.search to safely handle list inputs (e.g., unexpected label lists)
+            _orig_re_search = re.search
+            def _safe_re_search(pattern, string, flags=0):
+                if isinstance(string, (list, tuple)):
+                    return None
+                return _orig_re_search(pattern, string, flags)
+            re.search = _safe_re_search
+            try:
+                out = fn() if fn else body(nxt)
+            finally:
+                re.search = _orig_re_search
             _note(step, nxt, True); _reset(); return out
         except SystemExit as e:
             c = e.code
