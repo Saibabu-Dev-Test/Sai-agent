@@ -194,4 +194,4 @@ if __name__ == '__main__':
     if os.environ.get('STORY_ID') or os.environ.get('STORY_FILE'):
         heal.reason('disabled', 'creator stories are disabled - this channel uploads technology videos only'); raise SystemExit(2)
     import tech
-    tech.make('long', None, None, not os.environ.get('NO_UPLOAD'))
+    tech.make('long', None, {}, not os.environ.get('NO_UPLOAD'))
