@@ -1,185 +1,4 @@
 {
- "2026-12-06": {
-  "short3": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796555887,
-     "time": "2026-12-06 16:48",
-     "run": "47642770455"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796555887,
-    "time": "2026-12-06 16:48",
-    "run": "47642770455"
-   }
-  },
-  "long1": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": false,
-     "kind": "code",
-     "msg": "TypeError: not all arguments converted during string formatting",
-     "ts": 1796555922,
-     "time": "2026-12-06 16:48",
-     "run": "47643074364"
-    },
-    {
-     "ok": false,
-     "kind": "code",
-     "msg": "TypeError: not all arguments converted during string formatting",
-     "ts": 1796555961,
-     "time": "2026-12-06 16:49",
-     "run": "47643125901"
-    },
-    {
-     "ok": false,
-     "kind": "code",
-     "msg": "TypeError: not all arguments converted during string formatting",
-     "ts": 1796555993,
-     "time": "2026-12-06 16:49",
-     "run": "47643188744"
-    }
-   ],
-   "last": {
-    "ok": false,
-    "kind": "code",
-    "msg": "TypeError: not all arguments converted during string formatting",
-    "ts": 1796555993,
-    "time": "2026-12-06 16:49",
-    "run": "47643188744"
-   }
-  },
-  "film0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796561297,
-     "time": "2026-12-06 18:18",
-     "run": "47643231606"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796561297,
-    "time": "2026-12-06 18:18",
-    "run": "47643231606"
-   }
-  },
-  "series0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": false,
-     "kind": "quota",
-     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-     "ts": 1796564138,
-     "time": "2026-12-06 19:05",
-     "run": "47651323828",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    },
-    {
-     "ok": false,
-     "kind": "quota",
-     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-     "ts": 1796570626,
-     "time": "2026-12-06 20:53",
-     "run": "47661862949",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    },
-    {
-     "ok": false,
-     "kind": "quota",
-     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-     "ts": 1796577269,
-     "time": "2026-12-06 22:44",
-     "run": "47672858651",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    }
-   ],
-   "last": {
-    "ok": false,
-    "kind": "quota",
-    "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-    "ts": 1796577269,
-    "time": "2026-12-06 22:44",
-    "run": "47672858651",
-    "doctor": {
-     "result": "skipped",
-     "file": null,
-     "sha": null,
-     "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-     "provider": null
-    }
-   }
-  },
-  "short4": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": false,
-     "kind": "quota",
-     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-     "ts": 1796582666,
-     "time": "2026-12-07 00:14",
-     "run": "47684116025",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    }
-   ],
-   "last": {
-    "ok": false,
-    "kind": "quota",
-    "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-    "ts": 1796582666,
-    "time": "2026-12-07 00:14",
-    "run": "47684116025",
-    "doctor": {
-     "result": "skipped",
-     "file": null,
-     "sha": null,
-     "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-     "provider": null
-    }
-   }
-  }
- },
  "2026-12-07": {
   "long0": {
    "doctor": 0,
@@ -1743,6 +1562,55 @@
     "render": {
      "default": {
       "ok": 3,
+      "fail": 0
+     }
+    }
+   }
+  }
+ },
+ "2026-12-10": {
+  "short0": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1796859583,
+     "time": "2026-12-10 05:09",
+     "run": "48431007180"
+    }
+   ],
+   "last": {
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1796859583,
+    "time": "2026-12-10 05:09",
+    "run": "48431007180"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "upload": {
+     "default": {
+      "ok": 1,
       "fail": 0
      }
     }
