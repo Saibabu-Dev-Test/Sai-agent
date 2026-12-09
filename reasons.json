@@ -1621,39 +1621,40 @@
       "why": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
       "provider": null
      }
+    },
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1796813373,
+     "time": "2026-12-09 16:19",
+     "run": "48283783663"
     }
    ],
    "last": {
-    "ok": false,
-    "kind": "code",
-    "msg": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
-    "ts": 1796812907,
-    "time": "2026-12-09 16:11",
-    "run": "48283247230",
-    "doctor": {
-     "result": "fixed",
-     "file": "brain.py",
-     "sha": "5e188bd855573ebf8f02e947fa3089d69083d775",
-     "why": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
-     "provider": null
-    }
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1796813373,
+    "time": "2026-12-09 16:19",
+    "run": "48283783663"
    },
    "brain": {
     "script": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "voice": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "render": {
      "default": {
-      "ok": 0,
+      "ok": 1,
       "fail": 1,
       "err": "TypeError: expected string or bytes-like object, got 'list'"
      },
@@ -1666,6 +1667,12 @@
       "ok": 0,
       "fail": 1,
       "err": "TypeError: expected string or bytes-like object, got 'list'"
+     }
+    },
+    "upload": {
+     "default": {
+      "ok": 1,
+      "fail": 0
      }
     }
    }
