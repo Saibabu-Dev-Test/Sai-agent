@@ -1678,7 +1678,7 @@
    }
   },
   "long0": {
-   "doctor": 1,
+   "doctor": 2,
    "history": [
     {
      "ok": false,
@@ -1694,19 +1694,34 @@
       "why": "UnboundLocalError: cannot access local variable 'cfg' where it is not associated with a value",
       "provider": null
      }
+    },
+    {
+     "ok": false,
+     "kind": "code",
+     "msg": "UnboundLocalError: cannot access local variable 'cfg' where it is not associated with a value",
+     "ts": 1796819343,
+     "time": "2026-12-09 17:59",
+     "run": "48298338722",
+     "doctor": {
+      "result": "fixed",
+      "file": "long.py",
+      "sha": "316ebeaea403329add67aef9181c17a4cee90c77",
+      "why": "UnboundLocalError: cannot access local variable 'cfg' where it is not associated with a value",
+      "provider": null
+     }
     }
    ],
    "last": {
     "ok": false,
     "kind": "code",
     "msg": "UnboundLocalError: cannot access local variable 'cfg' where it is not associated with a value",
-    "ts": 1796818040,
-    "time": "2026-12-09 17:37",
-    "run": "48293397352",
+    "ts": 1796819343,
+    "time": "2026-12-09 17:59",
+    "run": "48298338722",
     "doctor": {
      "result": "fixed",
      "file": "long.py",
-     "sha": "24aa2693b800513a8f948f624e4598f0e7cc2777",
+     "sha": "316ebeaea403329add67aef9181c17a4cee90c77",
      "why": "UnboundLocalError: cannot access local variable 'cfg' where it is not associated with a value",
      "provider": null
     }
@@ -1714,19 +1729,19 @@
    "brain": {
     "script": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "voice": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "render": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     }
