@@ -1,307 +1,4 @@
 {
- "2026-12-07": {
-  "long0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796589740,
-     "time": "2026-12-07 02:12",
-     "run": "47693380569"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796589740,
-    "time": "2026-12-07 02:12",
-    "run": "47693380569"
-   }
-  },
-  "short0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796591665,
-     "time": "2026-12-07 02:44",
-     "run": "47699294237"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796591665,
-    "time": "2026-12-07 02:44",
-    "run": "47699294237"
-   }
-  },
-  "film0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796595157,
-     "time": "2026-12-07 03:42",
-     "run": "47702635592"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796595157,
-    "time": "2026-12-07 03:42",
-    "run": "47702635592"
-   }
-  },
-  "series0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796598267,
-     "time": "2026-12-07 04:34",
-     "run": "47708684682"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796598267,
-    "time": "2026-12-07 04:34",
-    "run": "47708684682"
-   }
-  },
-  "short4": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796600021,
-     "time": "2026-12-07 05:03",
-     "run": "47713946208"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796600021,
-    "time": "2026-12-07 05:03",
-    "run": "47713946208"
-   }
-  },
-  "short5": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796601747,
-     "time": "2026-12-07 05:32",
-     "run": "47716946576"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796601747,
-    "time": "2026-12-07 05:32",
-    "run": "47716946576"
-   }
-  },
-  "short1": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796614487,
-     "time": "2026-12-07 09:04",
-     "run": "47742764857"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796614487,
-    "time": "2026-12-07 09:04",
-    "run": "47742764857"
-   }
-  },
-  "long1": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796625109,
-     "time": "2026-12-07 12:01",
-     "run": "47757567046"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796625109,
-    "time": "2026-12-07 12:01",
-    "run": "47757567046"
-   }
-  },
-  "short2": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796626418,
-     "time": "2026-12-07 12:23",
-     "run": "47764485874"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796626418,
-    "time": "2026-12-07 12:23",
-    "run": "47764485874"
-   }
-  },
-  "short3": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": false,
-     "kind": "quota",
-     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-     "ts": 1796636388,
-     "time": "2026-12-07 15:09",
-     "run": "47791762956",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    },
-    {
-     "ok": false,
-     "kind": "quota",
-     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-     "ts": 1796640357,
-     "time": "2026-12-07 16:15",
-     "run": "47802532456",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    },
-    {
-     "ok": false,
-     "kind": "quota",
-     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-     "ts": 1796644161,
-     "time": "2026-12-07 17:19",
-     "run": "47813497527",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    },
-    {
-     "ok": false,
-     "kind": "quota",
-     "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-     "ts": 1796662929,
-     "time": "2026-12-07 22:32",
-     "run": "47867257652",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    }
-   ],
-   "last": {
-    "ok": false,
-    "kind": "quota",
-    "msg": "YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.",
-    "ts": 1796662929,
-    "time": "2026-12-07 22:32",
-    "run": "47867257652",
-    "doctor": {
-     "result": "skipped",
-     "file": null,
-     "sha": null,
-     "why": "not a code bug (quota: YouTube daily limit reached (['uploadLimitExceeded']). Video saved as run artifact; next try after the limit resets.) - fallbacks / user action needed, no patch",
-     "provider": null
-    }
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "images": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "animation": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  }
- },
  "2026-12-08": {
   "short0": {
    "doctor": 0,
@@ -1794,6 +1491,74 @@
      "default": {
       "ok": 1,
       "fail": 0
+     }
+    }
+   }
+  }
+ },
+ "2026-12-11": {
+  "short0": {
+   "doctor": 2,
+   "history": [
+    {
+     "ok": false,
+     "kind": "code",
+     "msg": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
+     "ts": 1796946218,
+     "time": "2026-12-11 05:13",
+     "run": "48674682474",
+     "doctor": {
+      "result": "fixed",
+      "file": "brain.py",
+      "sha": "e83c9d6412d06b39da42e53ed0b3bf66e2a76001",
+      "why": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
+      "provider": null
+     }
+    }
+   ],
+   "last": {
+    "ok": false,
+    "kind": "code",
+    "msg": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
+    "ts": 1796946218,
+    "time": "2026-12-11 05:13",
+    "run": "48674682474",
+    "doctor": {
+     "result": "fixed",
+     "file": "brain.py",
+     "sha": "e83c9d6412d06b39da42e53ed0b3bf66e2a76001",
+     "why": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
+     "provider": null
+    }
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 0,
+      "fail": 1,
+      "err": "TypeError: expected string or bytes-like object, got 'list'"
+     },
+     "fast-encode": {
+      "ok": 0,
+      "fail": 1,
+      "err": "TypeError: expected string or bytes-like object, got 'list'"
+     },
+     "no-hook": {
+      "ok": 0,
+      "fail": 1,
+      "err": "TypeError: expected string or bytes-like object, got 'list'"
      }
     }
    }
