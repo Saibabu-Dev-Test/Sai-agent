@@ -216,17 +216,25 @@ def run(step, body, strategies=None, optional=False, people=False, alt=None):
             if nxt == 'skip': _note(step, 'skip', True); return None
             if nxt == 'doctor': _doctor(step, '\n'.join(errs[-1:]))
             fn = (alt or {}).get(nxt)
-            # Patch re.search to safely handle list inputs (e.g., unexpected label lists)
+            # Patch re.search and re.sub to safely handle list inputs (e.g., unexpected label lists)
             _orig_re_search = re.search
+            _orig_re_sub = re.sub
             def _safe_re_search(pattern, string, flags=0):
                 if isinstance(string, (list, tuple)):
                     return None
                 return _orig_re_search(pattern, string, flags)
+            def _safe_re_sub(pattern, repl, string, count=0, flags=0):
+                if isinstance(string, (list, tuple)):
+                    # Convert list/tuple to a space‑separated string to keep behaviour reasonable
+                    string = ' '.join(str(s) for s in string)
+                return _orig_re_sub(pattern, repl, string, count, flags)
             re.search = _safe_re_search
+            re.sub = _safe_re_sub
             try:
                 out = fn() if fn else body(nxt)
             finally:
                 re.search = _orig_re_search
+                re.sub = _orig_re_sub
             _note(step, nxt, True); _reset(); return out
         except SystemExit as e:
             c = e.code
