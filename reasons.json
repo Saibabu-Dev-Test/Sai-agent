@@ -1,372 +1,4 @@
 {
- "2026-12-09": {
-  "short0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": false,
-     "kind": "length",
-     "msg": "video length 115.1s is under the 120s minimum (voice 114s) - NOT uploaded",
-     "ts": 1796717542,
-     "time": "2026-12-08 13:42",
-     "run": "48012388661",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (length: video length 115.1s is under the 120s minimum (voice 114s) - NOT uploaded) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    },
-    {
-     "ok": false,
-     "kind": "length",
-     "msg": "video length 94.8s is under the 120s minimum (voice 94s) - NOT uploaded",
-     "ts": 1796719523,
-     "time": "2026-12-08 14:15",
-     "run": "48017401750",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (length: video length 94.8s is under the 120s minimum (voice 94s) - NOT uploaded) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    },
-    {
-     "ok": false,
-     "kind": "length",
-     "msg": "video length 101.8s is under the 120s minimum (voice 101s) - NOT uploaded",
-     "ts": 1796721269,
-     "time": "2026-12-08 14:44",
-     "run": "48022616785",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (length: video length 101.8s is under the 120s minimum (voice 101s) - NOT uploaded) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    }
-   ],
-   "last": {
-    "ok": false,
-    "kind": "length",
-    "msg": "video length 101.8s is under the 120s minimum (voice 101s) - NOT uploaded",
-    "ts": 1796721269,
-    "time": "2026-12-08 14:44",
-    "run": "48022616785",
-    "doctor": {
-     "result": "skipped",
-     "file": null,
-     "sha": null,
-     "why": "not a code bug (length: video length 101.8s is under the 120s minimum (voice 101s) - NOT uploaded) - fallbacks / user action needed, no patch",
-     "provider": null
-    }
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 3,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 3,
-      "fail": 0
-     }
-    },
-    "images": {
-     "default": {
-      "ok": 3,
-      "fail": 0
-     }
-    },
-    "animation": {
-     "default": {
-      "ok": 3,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 0,
-      "fail": 3,
-      "err": "SystemExit(6)"
-     },
-     "no-clips": {
-      "ok": 0,
-      "fail": 3,
-      "err": "SystemExit(6)"
-     },
-     "fast-encode": {
-      "ok": 0,
-      "fail": 3,
-      "err": "SystemExit(6)"
-     },
-     "no-hook": {
-      "ok": 0,
-      "fail": 3,
-      "err": "SystemExit(6)"
-     },
-     "fewer-pictures": {
-      "ok": 0,
-      "fail": 3,
-      "err": "SystemExit(6)"
-     },
-     "simple-slideshow": {
-      "ok": 0,
-      "fail": 3,
-      "err": "SystemExit(6)"
-     },
-     "doctor": {
-      "ok": 0,
-      "fail": 3,
-      "err": "RuntimeError: doctor: not a code bug (length: video length 101.8s is under the 120s minimum (voice 101s) - NOT uploaded) - fallbacks / user action needed, no pa"
-     }
-    }
-   }
-  },
-  "short1": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796788018,
-     "time": "2026-12-09 09:16",
-     "run": "48222584739"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796788018,
-    "time": "2026-12-09 09:16",
-    "run": "48222584739"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "upload": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short2": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796802464,
-     "time": "2026-12-09 13:17",
-     "run": "48253795555"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796802464,
-    "time": "2026-12-09 13:17",
-    "run": "48253795555"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "upload": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short3": {
-   "doctor": 1,
-   "history": [
-    {
-     "ok": false,
-     "kind": "code",
-     "msg": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
-     "ts": 1796812907,
-     "time": "2026-12-09 16:11",
-     "run": "48283247230",
-     "doctor": {
-      "result": "fixed",
-      "file": "brain.py",
-      "sha": "5e188bd855573ebf8f02e947fa3089d69083d775",
-      "why": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
-      "provider": null
-     }
-    },
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796813373,
-     "time": "2026-12-09 16:19",
-     "run": "48283783663"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796813373,
-    "time": "2026-12-09 16:19",
-    "run": "48283783663"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 2,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 2,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 1,
-      "err": "TypeError: expected string or bytes-like object, got 'list'"
-     },
-     "fast-encode": {
-      "ok": 0,
-      "fail": 1,
-      "err": "TypeError: expected string or bytes-like object, got 'list'"
-     },
-     "no-hook": {
-      "ok": 0,
-      "fail": 1,
-      "err": "TypeError: expected string or bytes-like object, got 'list'"
-     }
-    },
-    "upload": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "long0": {
-   "doctor": 2,
-   "history": [
-    {
-     "ok": false,
-     "kind": "code",
-     "msg": "UnboundLocalError: cannot access local variable 'cfg' where it is not associated with a value",
-     "ts": 1796818040,
-     "time": "2026-12-09 17:37",
-     "run": "48293397352",
-     "doctor": {
-      "result": "fixed",
-      "file": "long.py",
-      "sha": "24aa2693b800513a8f948f624e4598f0e7cc2777",
-      "why": "UnboundLocalError: cannot access local variable 'cfg' where it is not associated with a value",
-      "provider": null
-     }
-    },
-    {
-     "ok": false,
-     "kind": "code",
-     "msg": "UnboundLocalError: cannot access local variable 'cfg' where it is not associated with a value",
-     "ts": 1796819343,
-     "time": "2026-12-09 17:59",
-     "run": "48298338722",
-     "doctor": {
-      "result": "fixed",
-      "file": "long.py",
-      "sha": "316ebeaea403329add67aef9181c17a4cee90c77",
-      "why": "UnboundLocalError: cannot access local variable 'cfg' where it is not associated with a value",
-      "provider": null
-     }
-    },
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796820863,
-     "time": "2026-12-09 18:24",
-     "run": "48302061093"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796820863,
-    "time": "2026-12-09 18:24",
-    "run": "48302061093"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 3,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 3,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 3,
-      "fail": 0
-     }
-    }
-   }
-  }
- },
  "2026-12-10": {
   "short0": {
    "doctor": 0,
@@ -1097,6 +729,54 @@
     },
     "render": {
      "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
+  }
+ },
+ "2026-12-13": {
+  "short0": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1797119076,
+     "time": "2026-12-13 05:14",
+     "run": "49041187439"
+    }
+   ],
+   "last": {
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1797119076,
+    "time": "2026-12-13 05:14",
+    "run": "49041187439"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 0,
+      "fail": 1,
+      "err": "SystemExit(5)"
+     },
+     "fast-encode": {
       "ok": 1,
       "fail": 0
      }
