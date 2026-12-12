@@ -949,6 +949,61 @@
      }
     }
    }
+  },
+  "short2": {
+   "doctor": 1,
+   "history": [
+    {
+     "ok": false,
+     "kind": "code",
+     "msg": "TypeError: can only concatenate str (not \"list\") to str",
+     "ts": 1797061404,
+     "time": "2026-12-12 13:13",
+     "run": "48947908574",
+     "doctor": {
+      "result": "fixed",
+      "file": "yt.py",
+      "sha": "b050a05310d1074a5062848739a7ef91b3ff2406",
+      "why": "TypeError: can only concatenate str (not \"list\") to str",
+      "provider": null
+     }
+    }
+   ],
+   "last": {
+    "ok": false,
+    "kind": "code",
+    "msg": "TypeError: can only concatenate str (not \"list\") to str",
+    "ts": 1797061404,
+    "time": "2026-12-12 13:13",
+    "run": "48947908574",
+    "doctor": {
+     "result": "fixed",
+     "file": "yt.py",
+     "sha": "b050a05310d1074a5062848739a7ef91b3ff2406",
+     "why": "TypeError: can only concatenate str (not \"list\") to str",
+     "provider": null
+    }
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
   }
  }
 }
