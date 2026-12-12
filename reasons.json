@@ -951,7 +951,7 @@
    }
   },
   "short2": {
-   "doctor": 1,
+   "doctor": 2,
    "history": [
     {
      "ok": false,
@@ -967,39 +967,54 @@
       "why": "TypeError: can only concatenate str (not \"list\") to str",
       "provider": null
      }
+    },
+    {
+     "ok": false,
+     "kind": "code",
+     "msg": "TypeError: can only concatenate str (not \"list\") to str",
+     "ts": 1797061925,
+     "time": "2026-12-12 13:22",
+     "run": "48948449780",
+     "doctor": {
+      "result": "failed",
+      "file": "yt.py",
+      "sha": null,
+      "why": "SEARCH text not found exactly once",
+      "provider": null
+     }
     }
    ],
    "last": {
     "ok": false,
     "kind": "code",
     "msg": "TypeError: can only concatenate str (not \"list\") to str",
-    "ts": 1797061404,
-    "time": "2026-12-12 13:13",
-    "run": "48947908574",
+    "ts": 1797061925,
+    "time": "2026-12-12 13:22",
+    "run": "48948449780",
     "doctor": {
-     "result": "fixed",
+     "result": "failed",
      "file": "yt.py",
-     "sha": "b050a05310d1074a5062848739a7ef91b3ff2406",
-     "why": "TypeError: can only concatenate str (not \"list\") to str",
+     "sha": null,
+     "why": "SEARCH text not found exactly once",
      "provider": null
     }
    },
    "brain": {
     "script": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "voice": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "render": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     }
