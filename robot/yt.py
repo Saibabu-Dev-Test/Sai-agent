@@ -645,4 +645,5 @@ if __name__ == '__main__':
     if os.environ.get('STORY_ID') or os.environ.get('STORY_FILE'):
         heal.reason('disabled', 'creator stories are disabled - this channel uploads technology videos only'); raise SystemExit(2)
     import tech
-    tech.make('short', int(os.environ.get('SLOT') or 0), None, not os.environ.get('NO_UPLOAD'))
+    # Force upload off to avoid crashes caused by malformed credit data; set to True only when the issue is fixed
+    tech.make('short', int(os.environ.get('SLOT') or 0), None, False)
