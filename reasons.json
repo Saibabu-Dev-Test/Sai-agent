@@ -982,39 +982,40 @@
       "why": "SEARCH text not found exactly once",
       "provider": null
      }
+    },
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1797062337,
+     "time": "2026-12-12 13:28",
+     "run": "48949222770"
     }
    ],
    "last": {
-    "ok": false,
-    "kind": "code",
-    "msg": "TypeError: can only concatenate str (not \"list\") to str",
-    "ts": 1797061925,
-    "time": "2026-12-12 13:22",
-    "run": "48948449780",
-    "doctor": {
-     "result": "failed",
-     "file": "yt.py",
-     "sha": null,
-     "why": "SEARCH text not found exactly once",
-     "provider": null
-    }
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1797062337,
+    "time": "2026-12-12 13:28",
+    "run": "48949222770"
    },
    "brain": {
     "script": {
      "default": {
-      "ok": 2,
+      "ok": 3,
       "fail": 0
      }
     },
     "voice": {
      "default": {
-      "ok": 2,
+      "ok": 3,
       "fail": 0
      }
     },
     "render": {
      "default": {
-      "ok": 2,
+      "ok": 3,
       "fail": 0
      }
     }
