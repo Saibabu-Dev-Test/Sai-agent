@@ -1,261 +1,4 @@
 {
- "2026-12-11": {
-  "short0": {
-   "doctor": 2,
-   "history": [
-    {
-     "ok": false,
-     "kind": "code",
-     "msg": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
-     "ts": 1796946218,
-     "time": "2026-12-11 05:13",
-     "run": "48674682474",
-     "doctor": {
-      "result": "fixed",
-      "file": "brain.py",
-      "sha": "e83c9d6412d06b39da42e53ed0b3bf66e2a76001",
-      "why": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
-      "provider": null
-     }
-    },
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796946676,
-     "time": "2026-12-11 05:21",
-     "run": "48675131149"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796946676,
-    "time": "2026-12-11 05:21",
-    "run": "48675131149"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 2,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 2,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 1,
-      "err": "TypeError: expected string or bytes-like object, got 'list'"
-     },
-     "fast-encode": {
-      "ok": 0,
-      "fail": 1,
-      "err": "TypeError: expected string or bytes-like object, got 'list'"
-     },
-     "no-hook": {
-      "ok": 0,
-      "fail": 1,
-      "err": "TypeError: expected string or bytes-like object, got 'list'"
-     }
-    },
-    "upload": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short1": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796960198,
-     "time": "2026-12-11 09:06",
-     "run": "48706351503"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796960198,
-    "time": "2026-12-11 09:06",
-    "run": "48706351503"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "upload": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short2": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796975341,
-     "time": "2026-12-11 13:19",
-     "run": "48738306122"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796975341,
-    "time": "2026-12-11 13:19",
-    "run": "48738306122"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "upload": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short3": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796986143,
-     "time": "2026-12-11 16:19",
-     "run": "48765748204"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796986143,
-    "time": "2026-12-11 16:19",
-    "run": "48765748204"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "upload": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "long0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1796991201,
-     "time": "2026-12-11 17:43",
-     "run": "48774873001"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1796991201,
-    "time": "2026-12-11 17:43",
-    "run": "48774873001"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  }
- },
  "2026-12-12": {
   "short0": {
    "doctor": 0,
@@ -901,6 +644,49 @@
     "ts": 1797249635,
     "time": "2026-12-14 17:30",
     "run": "49277100189"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
+  }
+ },
+ "2026-12-15": {
+  "short0": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1797291868,
+     "time": "2026-12-15 05:14",
+     "run": "49421137565"
+    }
+   ],
+   "last": {
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1797291868,
+    "time": "2026-12-15 05:14",
+    "run": "49421137565"
    },
    "brain": {
     "script": {
