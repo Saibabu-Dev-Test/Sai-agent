@@ -881,6 +881,47 @@
      }
     }
    }
+  },
+  "long0": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1797249635,
+     "time": "2026-12-14 17:30",
+     "run": "49277100189"
+    }
+   ],
+   "last": {
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1797249635,
+    "time": "2026-12-14 17:30",
+    "run": "49277100189"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
   }
  }
 }
