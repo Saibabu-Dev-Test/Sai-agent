@@ -1,253 +1,4 @@
 {
- "2026-12-12": {
-  "short0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797044515,
-     "time": "2026-12-12 08:31",
-     "run": "48922023496"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797044515,
-    "time": "2026-12-12 08:31",
-    "run": "48922023496"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "upload": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short1": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797047131,
-     "time": "2026-12-12 09:15",
-     "run": "48926247760"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797047131,
-    "time": "2026-12-12 09:15",
-    "run": "48926247760"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "upload": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short2": {
-   "doctor": 2,
-   "history": [
-    {
-     "ok": false,
-     "kind": "code",
-     "msg": "TypeError: can only concatenate str (not \"list\") to str",
-     "ts": 1797061404,
-     "time": "2026-12-12 13:13",
-     "run": "48947908574",
-     "doctor": {
-      "result": "fixed",
-      "file": "yt.py",
-      "sha": "b050a05310d1074a5062848739a7ef91b3ff2406",
-      "why": "TypeError: can only concatenate str (not \"list\") to str",
-      "provider": null
-     }
-    },
-    {
-     "ok": false,
-     "kind": "code",
-     "msg": "TypeError: can only concatenate str (not \"list\") to str",
-     "ts": 1797061925,
-     "time": "2026-12-12 13:22",
-     "run": "48948449780",
-     "doctor": {
-      "result": "failed",
-      "file": "yt.py",
-      "sha": null,
-      "why": "SEARCH text not found exactly once",
-      "provider": null
-     }
-    },
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797062337,
-     "time": "2026-12-12 13:28",
-     "run": "48949222770"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797062337,
-    "time": "2026-12-12 13:28",
-    "run": "48949222770"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 3,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 3,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 3,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short3": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797072275,
-     "time": "2026-12-12 16:14",
-     "run": "48964161454"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797072275,
-    "time": "2026-12-12 16:14",
-    "run": "48964161454"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "long0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797076250,
-     "time": "2026-12-12 17:20",
-     "run": "48969226608"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797076250,
-    "time": "2026-12-12 17:20",
-    "run": "48969226608"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  }
- },
  "2026-12-13": {
   "short0": {
    "doctor": 0,
@@ -851,6 +602,49 @@
     "ts": 1797335719,
     "time": "2026-12-15 17:25",
     "run": "49529881313"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
+  }
+ },
+ "2026-12-16": {
+  "short0": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1797377909,
+     "time": "2026-12-16 05:08",
+     "run": "49674558467"
+    }
+   ],
+   "last": {
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1797377909,
+    "time": "2026-12-16 05:08",
+    "run": "49674558467"
    },
    "brain": {
     "script": {
