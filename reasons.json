@@ -699,39 +699,40 @@
       "why": "doctor already tried 2 times today for short1",
       "provider": null
      }
+    },
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1797393173,
+     "time": "2026-12-16 09:22",
+     "run": "49712565456"
     }
    ],
    "last": {
-    "ok": false,
-    "kind": "code",
-    "msg": "TypeError: can only concatenate str (not \"list\") to str",
-    "ts": 1797392690,
-    "time": "2026-12-16 09:14",
-    "run": "49711575843",
-    "doctor": {
-     "result": "skipped",
-     "file": null,
-     "sha": null,
-     "why": "doctor already tried 2 times today for short1",
-     "provider": null
-    }
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1797393173,
+    "time": "2026-12-16 09:22",
+    "run": "49712565456"
    },
    "brain": {
     "script": {
      "default": {
-      "ok": 2,
+      "ok": 3,
       "fail": 0
      }
     },
     "voice": {
      "default": {
-      "ok": 2,
+      "ok": 3,
       "fail": 0
      }
     },
     "render": {
      "default": {
-      "ok": 2,
+      "ok": 3,
       "fail": 0
      }
     }
