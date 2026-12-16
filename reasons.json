@@ -666,6 +666,61 @@
      }
     }
    }
+  },
+  "short1": {
+   "doctor": 2,
+   "history": [
+    {
+     "ok": false,
+     "kind": "code",
+     "msg": "TypeError: can only concatenate str (not \"list\") to str",
+     "ts": 1797392257,
+     "time": "2026-12-16 09:07",
+     "run": "49710525501",
+     "doctor": {
+      "result": "failed",
+      "file": "yt.py",
+      "sha": null,
+      "why": "SEARCH text not found exactly once; SEARCH text not found exactly once",
+      "provider": null
+     }
+    }
+   ],
+   "last": {
+    "ok": false,
+    "kind": "code",
+    "msg": "TypeError: can only concatenate str (not \"list\") to str",
+    "ts": 1797392257,
+    "time": "2026-12-16 09:07",
+    "run": "49710525501",
+    "doctor": {
+     "result": "failed",
+     "file": "yt.py",
+     "sha": null,
+     "why": "SEARCH text not found exactly once; SEARCH text not found exactly once",
+     "provider": null
+    }
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
   }
  }
 }
