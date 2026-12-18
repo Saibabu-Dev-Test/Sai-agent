@@ -1,211 +1,4 @@
 {
- "2026-12-15": {
-  "short0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797291868,
-     "time": "2026-12-15 05:14",
-     "run": "49421137565"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797291868,
-    "time": "2026-12-15 05:14",
-    "run": "49421137565"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short1": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797306094,
-     "time": "2026-12-15 09:11",
-     "run": "49456314319"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797306094,
-    "time": "2026-12-15 09:11",
-    "run": "49456314319"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short2": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797320620,
-     "time": "2026-12-15 13:13",
-     "run": "49489008569"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797320620,
-    "time": "2026-12-15 13:13",
-    "run": "49489008569"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short3": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797331286,
-     "time": "2026-12-15 16:11",
-     "run": "49520012892"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797331286,
-    "time": "2026-12-15 16:11",
-    "run": "49520012892"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "long0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797335719,
-     "time": "2026-12-15 17:25",
-     "run": "49529881313"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797335719,
-    "time": "2026-12-15 17:25",
-    "run": "49529881313"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  }
- },
  "2026-12-16": {
   "short0": {
    "doctor": 0,
@@ -859,6 +652,63 @@
     "ts": 1797596123,
     "time": "2026-12-18 17:45",
     "run": "50287074062"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
+  }
+ },
+ "2026-12-19": {
+  "short0": {
+   "doctor": 1,
+   "history": [
+    {
+     "ok": false,
+     "kind": "code",
+     "msg": "TypeError: can only concatenate str (not \"list\") to str",
+     "ts": 1797637169,
+     "time": "2026-12-19 05:09",
+     "run": "50410982195",
+     "doctor": {
+      "result": "fixed",
+      "file": "yt.py",
+      "sha": "7fab0abba672a343642bbd44962f8a652466e0c3",
+      "why": "TypeError: can only concatenate str (not \"list\") to str",
+      "provider": null
+     }
+    }
+   ],
+   "last": {
+    "ok": false,
+    "kind": "code",
+    "msg": "TypeError: can only concatenate str (not \"list\") to str",
+    "ts": 1797637169,
+    "time": "2026-12-19 05:09",
+    "run": "50410982195",
+    "doctor": {
+     "result": "fixed",
+     "file": "yt.py",
+     "sha": "7fab0abba672a343642bbd44962f8a652466e0c3",
+     "why": "TypeError: can only concatenate str (not \"list\") to str",
+     "provider": null
+    }
    },
    "brain": {
     "script": {
