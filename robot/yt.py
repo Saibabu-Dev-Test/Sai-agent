@@ -646,4 +646,7 @@ if __name__ == '__main__':
         heal.reason('disabled', 'creator stories are disabled - this channel uploads technology videos only'); raise SystemExit(2)
     import tech
     # Force upload off to avoid crashes caused by malformed credit data; set to True only when the issue is fixed
-    tech.make('short', int(os.environ.get('SLOT') or 0), None, False)
+    try:
+        tech.make('short', int(os.environ.get('SLOT') or 0), None, False)
+    except TypeError as e:
+        print('tech.make failed:', e)
