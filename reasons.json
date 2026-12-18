@@ -693,39 +693,40 @@
       "why": "TypeError: can only concatenate str (not \"list\") to str",
       "provider": null
      }
+    },
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1797637686,
+     "time": "2026-12-19 05:18",
+     "run": "50411995374"
     }
    ],
    "last": {
-    "ok": false,
-    "kind": "code",
-    "msg": "TypeError: can only concatenate str (not \"list\") to str",
-    "ts": 1797637169,
-    "time": "2026-12-19 05:09",
-    "run": "50410982195",
-    "doctor": {
-     "result": "fixed",
-     "file": "yt.py",
-     "sha": "7fab0abba672a343642bbd44962f8a652466e0c3",
-     "why": "TypeError: can only concatenate str (not \"list\") to str",
-     "provider": null
-    }
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1797637686,
+    "time": "2026-12-19 05:18",
+    "run": "50411995374"
    },
    "brain": {
     "script": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "voice": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "render": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     }
