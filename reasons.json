@@ -1,236 +1,4 @@
 {
- "2026-12-18": {
-  "short0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797551158,
-     "time": "2026-12-18 05:15",
-     "run": "50184701795"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797551158,
-    "time": "2026-12-18 05:15",
-    "run": "50184701795"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 0,
-      "fail": 1,
-      "err": "SystemExit(5)"
-     },
-     "fast-encode": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short1": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": false,
-     "kind": "black",
-     "msg": "tech video failed the check (black stretches [('62.133333', '66.2', '4.066667')]) - NOT uploaded",
-     "ts": 1797565744,
-     "time": "2026-12-18 09:19",
-     "run": "50218661017",
-     "doctor": {
-      "result": "skipped",
-      "file": null,
-      "sha": null,
-      "why": "not a code bug (black: tech video failed the check (black stretches [('62.133333', '66.2', '4.066667')]) - NOT uploaded) - fallbacks / user action needed, no patch",
-      "provider": null
-     }
-    },
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797566497,
-     "time": "2026-12-18 09:31",
-     "run": "50220000360"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797566497,
-    "time": "2026-12-18 09:31",
-    "run": "50220000360"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 2,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 2,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 0,
-      "fail": 2,
-      "err": "SystemExit(5)"
-     },
-     "fast-encode": {
-      "ok": 2,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short2": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797579441,
-     "time": "2026-12-18 13:07",
-     "run": "50248802991"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797579441,
-    "time": "2026-12-18 13:07",
-    "run": "50248802991"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short3": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797590816,
-     "time": "2026-12-18 16:16",
-     "run": "50278422166"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797590816,
-    "time": "2026-12-18 16:16",
-    "run": "50278422166"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "long0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797596123,
-     "time": "2026-12-18 17:45",
-     "run": "50287074062"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797596123,
-    "time": "2026-12-18 17:45",
-    "run": "50287074062"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  }
- },
  "2026-12-19": {
   "short0": {
    "doctor": 1,
@@ -849,6 +617,49 @@
     "ts": 1797854191,
     "time": "2026-12-21 17:26",
     "run": "50791281026"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
+  }
+ },
+ "2026-12-22": {
+  "short0": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1797896625,
+     "time": "2026-12-22 05:13",
+     "run": "50926769023"
+    }
+   ],
+   "last": {
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1797896625,
+    "time": "2026-12-22 05:13",
+    "run": "50926769023"
    },
    "brain": {
     "script": {
