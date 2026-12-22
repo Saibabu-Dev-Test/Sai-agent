@@ -1,231 +1,4 @@
 {
- "2026-12-19": {
-  "short0": {
-   "doctor": 1,
-   "history": [
-    {
-     "ok": false,
-     "kind": "code",
-     "msg": "TypeError: can only concatenate str (not \"list\") to str",
-     "ts": 1797637169,
-     "time": "2026-12-19 05:09",
-     "run": "50410982195",
-     "doctor": {
-      "result": "fixed",
-      "file": "yt.py",
-      "sha": "7fab0abba672a343642bbd44962f8a652466e0c3",
-      "why": "TypeError: can only concatenate str (not \"list\") to str",
-      "provider": null
-     }
-    },
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797637686,
-     "time": "2026-12-19 05:18",
-     "run": "50411995374"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797637686,
-    "time": "2026-12-19 05:18",
-    "run": "50411995374"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 2,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 2,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 2,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short1": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797651875,
-     "time": "2026-12-19 09:14",
-     "run": "50438431285"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797651875,
-    "time": "2026-12-19 09:14",
-    "run": "50438431285"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 0,
-      "fail": 1,
-      "err": "SystemExit(5)"
-     },
-     "fast-encode": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short2": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797666669,
-     "time": "2026-12-19 13:21",
-     "run": "50460801361"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797666669,
-    "time": "2026-12-19 13:21",
-    "run": "50460801361"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short3": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797676619,
-     "time": "2026-12-19 16:06",
-     "run": "50476536706"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797676619,
-    "time": "2026-12-19 16:06",
-    "run": "50476536706"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "long0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797681842,
-     "time": "2026-12-19 17:34",
-     "run": "50482727778"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797681842,
-    "time": "2026-12-19 17:34",
-    "run": "50482727778"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  }
- },
  "2026-12-20": {
   "short0": {
    "doctor": 0,
@@ -824,6 +597,49 @@
     "ts": 1797940617,
     "time": "2026-12-22 17:26",
     "run": "51046349842"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
+  }
+ },
+ "2026-12-23": {
+  "short0": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1797983085,
+     "time": "2026-12-23 05:14",
+     "run": "51199516614"
+    }
+   ],
+   "last": {
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1797983085,
+    "time": "2026-12-23 05:14",
+    "run": "51199516614"
    },
    "brain": {
     "script": {
