@@ -1,211 +1,4 @@
 {
- "2026-12-23": {
-  "short0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797983085,
-     "time": "2026-12-23 05:14",
-     "run": "51199516614"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797983085,
-    "time": "2026-12-23 05:14",
-    "run": "51199516614"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short1": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1797997446,
-     "time": "2026-12-23 09:14",
-     "run": "51239450305"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1797997446,
-    "time": "2026-12-23 09:14",
-    "run": "51239450305"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short2": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1798011933,
-     "time": "2026-12-23 13:15",
-     "run": "51277805273"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1798011933,
-    "time": "2026-12-23 13:15",
-    "run": "51277805273"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "short3": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1798022697,
-     "time": "2026-12-23 16:14",
-     "run": "51311407083"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1798022697,
-    "time": "2026-12-23 16:14",
-    "run": "51311407083"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  },
-  "long0": {
-   "doctor": 0,
-   "history": [
-    {
-     "ok": true,
-     "kind": "ok",
-     "msg": "uploaded",
-     "ts": 1798026912,
-     "time": "2026-12-23 17:25",
-     "run": "51322063585"
-    }
-   ],
-   "last": {
-    "ok": true,
-    "kind": "ok",
-    "msg": "uploaded",
-    "ts": 1798026912,
-    "time": "2026-12-23 17:25",
-    "run": "51322063585"
-   },
-   "brain": {
-    "script": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "voice": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    },
-    "render": {
-     "default": {
-      "ok": 1,
-      "fail": 0
-     }
-    }
-   }
-  }
- },
  "2026-12-24": {
   "short0": {
    "doctor": 0,
@@ -830,6 +623,54 @@
     },
     "render": {
      "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
+  }
+ },
+ "2026-12-27": {
+  "short0": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1798328678,
+     "time": "2026-12-27 05:14",
+     "run": "52025898639"
+    }
+   ],
+   "last": {
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1798328678,
+    "time": "2026-12-27 05:14",
+    "run": "52025898639"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 0,
+      "fail": 1,
+      "err": "SystemExit(5)"
+     },
+     "fast-encode": {
       "ok": 1,
       "fail": 0
      }
