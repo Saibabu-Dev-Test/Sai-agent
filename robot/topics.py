@@ -51,6 +51,26 @@ TOPICS = {
              'tags': ['cars', 'EV', 'electriccar', 'telugutech', 'carnews']},
 }
 
+# user 2027-01-02: cover medical technology - what doctors/scientists discovered, new cures (eyes, heart, cancer, brain ...), a new area every day
+MEDTECH = {'id': 'm', 'name': 'Medical technology', 'health': False,
+     'themes': [
+         ('eyes', ['retina implant blindness cure', 'eye treatment new technology', 'gene therapy vision restore', 'glaucoma cataract new treatment']),
+         ('heart', ['heart disease new technology', 'artificial heart device', 'heart surgery robot']),
+         ('cancer', ['cancer new treatment technology', 'cancer vaccine trial', 'AI cancer detection']),
+         ('brain', ['brain implant patients', 'Alzheimer new treatment', 'stroke recovery technology']),
+         ('diabetes', ['diabetes new technology', 'artificial pancreas', 'insulin cure stem cell']),
+         ('surgery-robots', ['robotic surgery new', 'surgical robot India hospital', 'remote surgery']),
+         ('hearing', ['hearing loss gene therapy', 'cochlear implant new technology']),
+         ('bones-limbs', ['bionic limb prosthetic new', '3D printed organ bone', 'spinal cord injury walk again']),
+         ('ai-doctors', ['AI diagnosis doctors', 'AI medical scan', 'new medical device approved']),
+         ('kidney-liver', ['kidney new treatment technology', 'pig organ transplant', 'lab grown organ']),
+         ('teeth-skin', ['tooth regrowth drug', 'dental technology new', 'skin regeneration technology']),
+         ('genes', ['CRISPR gene editing patients', 'gene therapy approved', 'rare disease cure new']),
+     ],
+     'feeds': ['medicalxpress', 'sd-health', 'gn-health', 'gn-science'],
+     'kw': r'treat|therapy|cure|patients?|doctors?|surg|implant|device|trial|approv|FDA|gene|CRISPR|stem cell|vaccine|diagnos|scan|retina|eye|vision|blind|glaucoma|cataract|'
+           r'heart|cancer|tumou?r|brain|alzheimer|stroke|diabet|insulin|kidney|liver|transplant|organ|prosthe|bionic|hearing|deaf|tooth|dental|skin|robot|\bAI\b'}
+
 # 19:00 'tech for humans' slot: rotates daily through (a)-(e)
 HUMANS = [
     {'id': 'a', 'name': 'Tech that helps people', 'health': False,
@@ -123,7 +143,7 @@ SEEDS = {
         {'name': 'Sleep in pregnancy', 'pages': ['https://www.nhs.uk/pregnancy/related-conditions/common-symptoms/sleep-problems/'], 'pregnancy': True, 'label': 'Pregnancy sleep'},
     ],
 }
-HUMAN_CLIPS = {'a': ['hospital', 'wheelchair', 'doctor', 'technology', 'farming', 'classroom', 'elderly', 'laboratory'],
+HUMAN_CLIPS = {'m': ['hospital', 'doctor', 'laboratory', 'surgery', 'medical', 'eye', 'scientist', 'microscope'], 'a': ['hospital', 'wheelchair', 'doctor', 'technology', 'farming', 'classroom', 'elderly', 'laboratory'],
                'b': ['laboratory', 'microscope', 'scientist', 'space', 'earth', 'hospital', 'telescope', 'dna'],
                'c': ['exercise', 'gym', 'running', 'vegetables', 'food', 'yoga', 'walking', 'sleep'],
                'd': ['ginger', 'turmeric', 'spices', 'honey', 'cooking', 'yoga', 'herbs', 'tea'],
@@ -147,3 +167,6 @@ SEVERE_TE = 'నొప్పి ఎక్కువగా ఉంటే డాక�
 PREG_TE = 'ప్రెగ్నెన్సీ లో ఏ మందు, ఏ మూలిక అయినా డాక్టర్ చెప్పకుండా వాడకండి. మీ గైనకాలజిస్ట్ ని తప్పకుండా అడగండి.'
 DISCLAIMER_EN = ('Health information only, not medical advice. Do not stop or change any medicine. Talk to a doctor before trying anything, '
                  'and see a doctor quickly if pain is severe. Pregnant? Ask your gynecologist first; never use herbs, supplements or medicines without them.')
+
+HUMANS.insert(0, MEDTECH)
+TECH_ROTATION = ['m', 'a', 'm', 'b']  # 2027-01-02: medical tech every other day; fitness/remedies/youth tips out (not technology)

@@ -12,7 +12,7 @@ segment; a Short is expanded until it is >= 120 s and never uploaded under 120 s
 import os, re, sys, json, time, math, random, shutil, subprocess, html, urllib.parse, email.utils, datetime as dt
 import xml.etree.ElementTree as ET
 import heal
-from topics import (FEEDS, GN, TOPICS, HUMANS, SEEDS, HUMAN_CLIPS, SLOTS, DIALECTS, TECH_KW, SKIP_KW, SAFE_REMEDIES,
+from topics import (TECH_ROTATION, FEEDS, GN, TOPICS, HUMANS, SEEDS, HUMAN_CLIPS, SLOTS, DIALECTS, TECH_KW, SKIP_KW, SAFE_REMEDIES,
                     DISCLAIMER_TE, SEVERE_TE, PREG_TE, DISCLAIMER_EN)
 
 MOZ = {'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36'}
@@ -366,7 +366,8 @@ def frame(parts, dialect, kind, topic_name, health=False, pregnancy=False, youth
 def humans_sub(day=None):
     d = day_index() if day is None else day
     forced = os.environ.get('HUMANS_SUB', '').strip().lower()
-    return next((h for h in HUMANS if h['id'] == forced), HUMANS[d % len(HUMANS)])
+    hid = forced or TECH_ROTATION[d % len(TECH_ROTATION)]
+    return next((h for h in HUMANS if h['id'] == hid), HUMANS[0])
 
 def short_sources(slot, used, day=None):
     """-> (topic_name, items, extra pool, sub, clip fallbacks). items carry 'role'."""
@@ -378,7 +379,7 @@ def short_sources(slot, used, day=None):
         if len(pool) < 3: pool += [x for x in gather(t['feeds'], t['gn'], t['kw'], used | {p['link'] for p in pool}, 72, None, 6)]
         return t['name'], [dict(x, role='news') for x in pool[:8]], t, None, t['clips']
     h = humans_sub(d); clips = HUMAN_CLIPS[h['id']]
-    th_name, queries = h['themes'][(d // len(HUMANS)) % len(h['themes'])]
+    th_name, queries = h['themes'][(d // 2 if h['id'] == 'm' else d) % len(h['themes'])]  # medtech: new body area every time
     ft = os.environ.get('HUMANS_THEME', '').strip()  # manual run: force a theme of (a)
     if ft: th_name, queries = next((t for t in h['themes'] if t[0] == ft), (th_name, queries))
     say('19:00 subtopic (%s) %s | theme %s' % (h['id'], h['name'], th_name))
@@ -391,7 +392,7 @@ def short_sources(slot, used, day=None):
         if h['id'] == 'a': pool = [x for x in pool if is_tech(x['title'] + ' ' + x['text'][:300])]  # (a) must be technology that helps people
         return h['name'], [dict(x, role='news') for x in pool[:8]], h, h, clips
     # health subtopics: reliable seed pages + PubMed proof, plus a fresh reliable news item when there is one
-    seeds = SEEDS[h['id']]; seed = seeds[(d // len(HUMANS)) % len(seeds)]
+    seeds = SEEDS[h['id']]; seed = seeds[d % len(seeds)]
     items = []
     preg = bool(seed.get('pregnancy'))
     if h['id'] == 'd' or (seed.get('remedy') and not preg):
@@ -931,7 +932,7 @@ def make(kind='short', slot=None, dialect=None, upload=True, out=None):
         for t in ('mobiles', 'ai', 'cars'):
             c = TOPICS[t]; got = gather(c['feeds'], c['gn'], c['kw'], used | {x['link'] for x in first}, 36, None, 4)
             first += [dict(x, role='news') for x in got[:2]]; spare += [dict(x, role='news') for x in got[2:4]]
-        ha = HUMANS[0]; th = ha['themes'][day % len(ha['themes'])][1]
+        ha = HUMANS[0]; th = ha['themes'][(day * 5) % len(ha['themes'])][1]  # HUMANS[0] = medtech
         got = gather(ha['feeds'], th, ha['kw'], used | {x['link'] for x in first}, 36, 7, 2)
         first += [dict(x, role='news') for x in got[:2]]
         health = youth = preg = False; fallback_q = TOPICS['ai']['clips'] + TOPICS['mobiles']['clips']; per = 120
@@ -1037,7 +1038,7 @@ def selftest():
     assert heal.json_reply('```json\n{"a": "x\ny", "b": [1,2,],}\n```')['b'] == [1, 2]
     try: heal.json_reply('sorry I cannot'); raise AssertionError('bad reply accepted')
     except heal.BadReply: pass
-    assert len({humans_sub(d)['id'] for d in range(5)}) == 5, 'rotation must cover a-e'
+    assert {humans_sub(d)['id'] for d in range(4)} == {'m', 'a', 'b'}, 'rotation must cover m, a, b'
     tt = titles({'title_te': 'కొత్త ఫోన్', 'title_en': 'New phone'}, 'hyderabad', 'short'); assert '(Hyderabad style)' in tt['te'] and len(tt['te']) <= 93
     assert re.search(OK_LIC, 'CC BY 4.0') and re.search(OK_LIC, 'CC0') and not re.search(OK_LIC, 'GFDL')
     # clip pipeline: test clip -> piece must keep the frame fixed (scale+crop, no zoom filter / no moving crop)
