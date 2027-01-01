@@ -812,31 +812,38 @@
       "why": "not a code bug (length: roundup only 143s) - fallbacks / user action needed, no patch",
       "provider": null
      }
+    },
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1798807106,
+     "time": "2027-01-01 18:08",
+     "run": "53137411922"
     }
    ],
    "last": {
-    "ok": false,
-    "kind": "length",
-    "msg": "roundup only 143s",
-    "ts": 1798805923,
-    "time": "2027-01-01 17:48",
-    "run": "53132269805",
-    "doctor": {
-     "result": "skipped",
-     "file": null,
-     "sha": null,
-     "why": "not a code bug (length: roundup only 143s) - fallbacks / user action needed, no patch",
-     "provider": null
-    }
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1798807106,
+    "time": "2027-01-01 18:08",
+    "run": "53137411922"
    },
    "brain": {
     "script": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "voice": {
+     "default": {
+      "ok": 2,
+      "fail": 0
+     }
+    },
+    "render": {
      "default": {
       "ok": 1,
       "fail": 0
