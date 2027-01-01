@@ -19,7 +19,12 @@ MOZ = {'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML,
 SHORT_MIN, SHORT_MAX, SHORT_GOAL = 120.0, 172.0, 140.0
 LONG_MIN = 240.0
 GAP = 0.45  # pause between segments
-VOICES = {'godavari': 'te-IN-ShrutiNeural', 'hyderabad': 'te-IN-MohanNeural'}
+VOICES = {'godavari': 'te-IN-ShrutiNeural', 'hyderabad': 'te-IN-ShrutiNeural'}  # both: kid voice is made from Shruti (see KID_PITCH)
+KID_PITCH = float(os.environ.get('KID_PITCH', '1.24'))  # user 2027-01-02: voice must sound like an 8-year-old kid explaining; 1.0 = off
+def _lst(x):
+    if not x: return []
+    if isinstance(x, str): return [y.strip() for y in re.split(r'[,#\n]+', x) if y.strip()]
+    return [str(y) for y in x if y]
 USED_NEW = '/tmp/news_used_new.json'
 SCRIPT_TXT = '/tmp/tech_script.txt'
 
@@ -429,7 +434,9 @@ def join_voice(parts, out):
     with open(lst, 'w') as fh:
         for i, p in enumerate(parts):
             w = '/tmp/tv_w%d.wav' % i
-            subprocess.run(['ffmpeg', '-y', '-i', p['audio'], '-ar', '44100', '-ac', '1', w], check=True, capture_output=True)
+            af = ['-af', 'asetrate=44100*%.3f,aresample=44100,atempo=%.4f,equalizer=f=180:t=q:w=1:g=-4' % (KID_PITCH, 1 / KID_PITCH)] if KID_PITCH > 1.01 else []
+            r = subprocess.run(['ffmpeg', '-y', '-i', p['audio']] + af + ['-ar', '44100', '-ac', '1', w], capture_output=True)
+            if r.returncode: subprocess.run(['ffmpeg', '-y', '-i', p['audio'], '-ar', '44100', '-ac', '1', w], check=True, capture_output=True)
             d = heal._dur(w); p['start'] = t; p['dur'] = d; t += d
             fh.write("file '%s'\n" % w)
             if i < len(parts) - 1: fh.write("file '%s'\n" % g); t += GAP
@@ -882,7 +889,7 @@ def description(j, parts, clips, kind, health, chapters=None, photos=None):
     if chapters: lines += ['Chapters:'] + chapters + ['']
     lines += ['Sources (all facts in this video come only from these):'] + ['- %s: %s' % (s, l) for s, l, _ in src]
     if health: lines += ['', 'Disclaimer: ' + DISCLAIMER_EN]
-    lines += ['', 'Voice: AI text-to-speech (Microsoft edge-tts, Telugu). Video clips and photos are free stock (Pexels / Pixabay) or Wikimedia Commons, '
+    lines += ['', 'Voice: AI text-to-speech (Microsoft edge-tts, Telugu, pitched up to a kid voice). Video clips and photos are free stock (Pexels / Pixabay) or Wikimedia Commons, '
               'not from the companies in the news. Photos of real people are real Wikimedia Commons photos (credited below), never AI-made.']
     if clips.credits: lines += ['', 'Video clip credits:'] + ['- ' + c for c in clips.credits[:25]]
     if photos is not None and photos.credits: lines += ['', 'Photo credits:'] + ['- ' + c for c in photos.credits[:25]]
@@ -919,7 +926,7 @@ def make(kind='short', slot=None, dialect=None, upload=True, out=None):
         else: first, spare = items[:3], items[3:8]
         per = 95 if len(first) >= 3 else 130
     else:
-        W, H = 1920, 1080; dialect = dialect or ('godavari' if day % 2 == 0 else 'hyderabad'); tname = 'Tech roundup'
+        cfg = None; W, H = 1920, 1080; dialect = dialect or ('godavari' if day % 2 == 0 else 'hyderabad'); tname = 'Tech roundup'
         first, spare = [], []
         for t in ('mobiles', 'ai', 'cars'):
             c = TOPICS[t]; got = gather(c['feeds'], c['gn'], c['kw'], used | {x['link'] for x in first}, 36, None, 4)
@@ -995,8 +1002,8 @@ def make(kind='short', slot=None, dialect=None, upload=True, out=None):
     narration = '\n\n'.join(p['text'] for p in parts)
     tt = titles(j, dialect, kind)
     meta = {'tech': True, 'titles': tt, 'narration': narration, 'description': description(j, parts, clips, kind, health, chapters, photos),
-            'tags': (j.get('tags') or []) + (cfg or {}).get('tags', []) + ['telugu tech', 'technology', DIALECTS[dialect]['name'] + ' slang'],
-            'hashtags': (j.get('hashtags') or []) + ['TeluguTech'], 'credits': clips.credits + photos.credits, 'music': heal.MUSIC.get('credit', ''),
+            'tags': _lst(j.get('tags')) + _lst((cfg or {}).get('tags')) + ['telugu tech', 'technology', DIALECTS[dialect]['name'] + ' slang'],
+            'hashtags': _lst(j.get('hashtags')) + ['TeluguTech'], 'credits': clips.credits + photos.credits, 'music': heal.MUSIC.get('credit', ''),
             'sources': list(dict.fromkeys(p['source'] for p in parts if p.get('source'))), 'topic': tname}
     save_used(parts)
     say('title:', tt['te'])

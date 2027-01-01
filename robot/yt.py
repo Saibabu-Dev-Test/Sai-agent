@@ -546,7 +546,8 @@ def upload(path, j, code, tag):
         if h and h.lower() not in seen and len(hs) < 10: seen.add(h.lower()); hs.append(h)
     cr = j.get('credits') or []
     own = ('Based on live news reports (%s). Voice made with AI tools; photos of real people are real photos (credits below), never AI-made.' % ', '.join((j.get('sources') or [])[:4] or ['Google News'])) if j.get('trend') else 'Story, voice and pictures are my own, made with AI tools.'
-    mus = j.get('music') or heal.MUSIC.get('credit', '')  # CC0 needs no credit, we still name the artist
+    mus = j.get('music') or heal.MUSIC.get('credit', ''); mus = ' '.join(map(str, mus)) if isinstance(mus, list) else str(mus or '')
+    if isinstance(j.get('description'), list): j['description'] = '\n'.join(map(str, j['description']))  # CC0 needs no credit, we still name the artist
     if j.get('tech'):  # tech channel: description already carries sources, clip credits and disclaimers (tech.description)
         desc = (j.get('description') or '') + ('\n\n' + mus if mus and mus not in (j.get('description') or '') else '') + '\n\n' + ' '.join('#' + h for h in hs)
     else:
@@ -645,8 +646,4 @@ if __name__ == '__main__':
     if os.environ.get('STORY_ID') or os.environ.get('STORY_FILE'):
         heal.reason('disabled', 'creator stories are disabled - this channel uploads technology videos only'); raise SystemExit(2)
     import tech
-    # Force upload off to avoid crashes caused by malformed credit data; set to True only when the issue is fixed
-    try:
-        tech.make('short', int(os.environ.get('SLOT') or 0), None, False)
-    except TypeError as e:
-        print('tech.make failed:', e)
+    tech.make('short', int(os.environ.get('SLOT') or 0), None, not os.environ.get('NO_UPLOAD'))  # upload back on 2027-01-02 (TypeError fixed in tech._lst)
