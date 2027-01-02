@@ -812,6 +812,53 @@
      }
     }
    }
+  },
+  "short3": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1798886442,
+     "time": "2027-01-02 16:10",
+     "run": "53285007907"
+    }
+   ],
+   "last": {
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1798886442,
+    "time": "2027-01-02 16:10",
+    "run": "53285007907"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "upload": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
   }
  }
 }
