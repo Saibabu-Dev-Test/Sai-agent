@@ -765,6 +765,53 @@
      }
     }
    }
+  },
+  "short2": {
+   "doctor": 0,
+   "history": [
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1798875623,
+     "time": "2027-01-02 13:10",
+     "run": "53266808413"
+    }
+   ],
+   "last": {
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1798875623,
+    "time": "2027-01-02 13:10",
+    "run": "53266808413"
+   },
+   "brain": {
+    "script": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "voice": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "render": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    },
+    "upload": {
+     "default": {
+      "ok": 1,
+      "fail": 0
+     }
+    }
+   }
   }
  }
 }
