@@ -710,39 +710,40 @@
       "why": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
       "provider": null
      }
+    },
+    {
+     "ok": true,
+     "kind": "ok",
+     "msg": "uploaded",
+     "ts": 1798862020,
+     "time": "2027-01-02 09:23",
+     "run": "53243949159"
     }
    ],
    "last": {
-    "ok": false,
-    "kind": "code",
-    "msg": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
-    "ts": 1798861563,
-    "time": "2027-01-02 09:16",
-    "run": "53242753075",
-    "doctor": {
-     "result": "fixed",
-     "file": "brain.py",
-     "sha": "89f869cf259614c6459bd8b356ea944818d8f9a4",
-     "why": "RuntimeError: brain: step render failed with every strategy (default, fast-encode, no-hook)",
-     "provider": null
-    }
+    "ok": true,
+    "kind": "ok",
+    "msg": "uploaded",
+    "ts": 1798862020,
+    "time": "2027-01-02 09:23",
+    "run": "53243949159"
    },
    "brain": {
     "script": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "voice": {
      "default": {
-      "ok": 1,
+      "ok": 2,
       "fail": 0
      }
     },
     "render": {
      "default": {
-      "ok": 0,
+      "ok": 1,
       "fail": 1,
       "err": "RuntimeError: could not cut a usable clip for part 4"
      },
@@ -755,6 +756,12 @@
       "ok": 0,
       "fail": 1,
       "err": "RuntimeError: could not cut a usable clip for part 4"
+     }
+    },
+    "upload": {
+     "default": {
+      "ok": 1,
+      "fail": 0
      }
     }
    }
