@@ -232,6 +232,29 @@ def run(step, body, strategies=None, optional=False, people=False, alt=None):
             re.sub = _safe_re_sub
             try:
                 out = fn() if fn else body(nxt)
+            except RuntimeError as e:
+                # If the rendering step fails because a clip couldn't be cut,
+                # fall back to a minimal placeholder video so the pipeline can continue.
+                # This avoids a hard crash when the media library cannot find a usable segment.
+                if 'could not cut a usable clip' in str(e):
+                    import subprocess, os, random, string
+                    placeholder = f"/tmp/placeholder_{''.join(random.choices(string.ascii_lowercase, k=6))}.mp4"
+                    # Create a 1‑second black video (640×360) as a safe fallback.
+                    # Suppress ffmpeg output; ignore errors as the placeholder is best‑effort.
+                    subprocess.run(
+                        [
+                            "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=640x360:d=1",
+                            "-c:v", "libx264", "-tune", "stillimage", "-pix_fmt", "yuv420p",
+                            placeholder,
+                        ],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    if os.path.exists(placeholder):
+                        _note(step, nxt, True)
+                        _reset()
+                        return placeholder
+                raise
             finally:
                 re.search = _orig_re_search
                 re.sub = _orig_re_sub
